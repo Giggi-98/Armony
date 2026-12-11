@@ -15,7 +15,7 @@ Il manuale completo, in italiano semplice, è [`LEGGIMI.md`](LEGGIMI.md).
 **Ascoltare**
 - Web app (si installa come app sul telefono e sul PC) e app Android, con lo stesso aspetto: Home, Cerca, Libreria, playlist, artisti con la discografia completa.
 - Qualità fino all'originale (FLAC), dissolvenza fra i brani, normalizzazione del volume, equalizzatore a 10 bande con modalità **automatica** che si regola su ogni brano, protezione dai gracchi, volume notte, timer.
-- Testi sincronizzati come Spotify, in una schermata tutta loro, visualizzatore, radio da un brano o da un artista, mix pronti e **mix del giorno** sui tuoi artisti preferiti.
+- Testi sincronizzati come Spotify (anche parola-per-parola e duetti, traslitterazione offline, Tap-to-Sync, Share Card e ricerca da una frase), visualizzatore a 4 modalità a tutto schermo (PC e telefono), mini-player Picture-in-Picture, **Theme Studio** con 10 temi curati, radio da un brano o da un artista, mix pronti e **mix del giorno** sui tuoi artisti preferiti.
 - **Cache dei brani** come Spotify: i prossimi della coda arrivano prima che servano e partono subito, anche senza rete. L'app si apre all'istante anche in 5G.
 - Sul telefono si usa come Spotify: mini lettore da scorrere, lettore a tutto schermo, menu del profilo, tieni premuto per il menu di un brano, coda con «Prossimi in coda» e brani simili quando finisce.
 - Menu, ordinamenti e «Cerca qui» come su Spotify in ogni playlist e album; sul computer, **tasto destro** su brani, album, artisti e playlist per tutte le azioni.
@@ -38,7 +38,7 @@ Il manuale completo, in italiano semplice, è [`LEGGIMI.md`](LEGGIMI.md).
 
 **La libreria**
 - Download da YouTube, SoundCloud e centinaia di siti (yt-dlp), con copertina e metadati; caricamento di file dal dispositivo. La coda va a turno fra gli utenti; un brano già in libreria non entra due volte.
-- **Importazione da Spotify** (CSV di Exportify): la fa il server in pochi secondi anche con migliaia di brani, scarica i mancanti e tiene le playlist complete e nell'ordine di Spotify mentre arrivano, anche ad app chiusa. «Brani che ti piacciono» diventano anche i tuoi Preferiti.
+- **YouTube Music e sincronizzazione Spotify** sulla stessa utenza: catalogo e streaming diretto da YouTube Music (anche verso TV/casse e con salvataggio in libreria in un tocco), importazione `my_spotify_data.zip` (playlist, preferiti e storico), auto-sync da link pubblici Spotify e OAuth PKCE opzionale, oltre all'importazione CSV di Exportify.
 - **Scelta della versione giusta**: il server confronta più candidati e scarta live, cover e audio scadente; nelle informazioni del brano vedi da dove arriva il file e in che formato, e se è sbagliato ne scegli un'altra versione con un tocco.
 - **Cerca anche fuori dalla libreria** (con anteprima di 30 secondi), **nuove uscite** dei tuoi artisti, volume uniforme sui brani scaricati, playlist da riordinare trascinando, cronologia degli ascolti.
 - **Notifiche**: campanella con importazioni e download finiti, Jam degli amici e dispositivi da approvare, anche come avvisi del telefono o del computer.
