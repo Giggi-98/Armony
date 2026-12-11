@@ -104,6 +104,11 @@ Armony - server di supporto.
   /api/radio/*          Jam Radio (radio.py): stazioni che girano sul server, a orario; ci si sintonizza.
                         /api/rete/radio/* quelle dei server collegati, /fed/v1/radio* e /fed/v1/ora fra i nodi;
                         ascoltatori e stazioni in tempo reale sul canale /api/live ({"type": "radio"})
+  /api/ytm/*            catalogo aperto YouTube Music, streaming audio HTTP Range con cache LRU e account YTM
+                        per utente cifrato (ytmusic.py, capacità "ytm"): /api/ytm/salva col permesso "download"
+  /api/spotify/*, /api/ext/playlists   sincronizzazione dati Spotify (my_spotify_data.zip + storico, link pubblico
+                        auto-sync, OAuth PKCE opzionale) e playlist esterne unificate (spotify.py, "spotifysync")
+  /api/testi, /api/testi/cerca   offset sincronia testi, .lrc personalizzati/Tap-to-Sync e ricerca LRCLIB (libreria.py, "testi")
 """
 import collections
 import gzip
@@ -151,6 +156,8 @@ import casa
 import sveglia
 import homeassistant
 import chiavi
+import ytmusic
+import spotify
 
 MUSIC_DIR = os.environ.get("MUSIC_DIR", "/music")
 VIDEO_DIR = os.environ.get("VIDEO_DIR", "/videos")
@@ -183,10 +190,10 @@ VIDEO_EXT = (".mp4", ".webm", ".mkv", ".mov")
 # livello dell'API di Armony: sale solo con modifiche che un client vecchio non regge.
 # I client controllano API_LEVEL e CAPS per sapere cosa possono usare su questo server.
 API_LEVEL = 1
-CAPS = ["login", "upload", "download", "update", "jam", "lan", "history", "prefs", "live", "livehb", "delete", "scaletta", "register", "edit", "discografia", "spazio", "jobgroups", "federazione", "presenza", "indirizzo", "radio", "youtube", "dispositivi", "impserver", "diagnosi", "importsrv", "ascolti", "abbonamenti", "permessi", "scelta", "livestato", "livecmd", "pltogli", "liveq", "notifiche", "catalogo", "plordina", "novita", "amici", "avatar", "fedofferta", "notifondo", "webradio", "webradio-paese", "fedfoglia", "fedcollab", "fedpresenza", "fedtopologia", "trasferimento", "intelligenti", "salute", "trasfcasa", "notattivita", "bot", "casa", "livevol", "sveglia", "homeassistant", "chiaviapi"]
+CAPS = ["login", "upload", "download", "update", "jam", "lan", "history", "prefs", "live", "livehb", "delete", "scaletta", "register", "edit", "discografia", "spazio", "jobgroups", "federazione", "presenza", "indirizzo", "radio", "youtube", "dispositivi", "impserver", "diagnosi", "importsrv", "ascolti", "abbonamenti", "permessi", "scelta", "livestato", "livecmd", "pltogli", "liveq", "notifiche", "catalogo", "plordina", "novita", "amici", "avatar", "fedofferta", "notifondo", "webradio", "webradio-paese", "fedfoglia", "fedcollab", "fedpresenza", "fedtopologia", "trasferimento", "intelligenti", "salute", "trasfcasa", "notattivita", "bot", "casa", "livevol", "sveglia", "homeassistant", "chiaviapi", "ytm", "spotifysync", "testi"]
 # prefisso → permesso richiesto. "user" = qualsiasi sessione valida
 # None = pubblica di proposito, con controlli suoi (firme, codici monouso, limiti di tentativi): dispositivi.py
-RULES = (("/api/notifiche/nuove", None), ("/api/webradio", "user"), ("/api/chiave", None), ("/api/scelta", "download"), ("/api/origine", "user"), ("/api/benvenuto", None), ("/api/ascolti/server", "stats"), ("/api/ascolti", "user"), ("/api/import/playlist", "user"), ("/api/import/stato", "user"), ("/api/playlist/intelligente", "user"), ("/api/playlist/togli", "user"), ("/api/playlist/ordina", "user"), ("/api/notifiche", "user"), ("/api/bot", "user"), ("/api/casa/flusso", None), ("/api/casa/copertina", None), ("/api/casa/bluetooth", "admin"), ("/api/casa/dispositivo", "admin"), ("/api/casa", "user"), ("/api/sveglia", "user"), ("/api/homeassistant", "user"), ("/api/chiavi", "user"), ("/api/ha/", None), ("/api/amici", "user"), ("/api/collab", "user"), ("/api/manda", "user"), ("/api/blend", "user"), ("/api/password", "user"), ("/api/profilo", "user"), ("/api/avatar", "user"), ("/api/catalogo", "download"), ("/api/popolari", "user"), ("/api/novita", "user"), ("/api/stato", "admin"), ("/api/login", None), ("/api/logout", "user"), ("/api/log", "user"), ("/api/sicurezza", "admin"), ("/api/dispositivi", "user"), ("/api/update", "admin"), ("/api/youtube", "admin"), ("/api/indirizzo", "admin"), ("/api/users", "admin"), ("/api/fed", "admin"), ("/api/trasferimento", "admin"), ("/api/salute", "admin"), ("/api/rete/copia", "download"), ("/api/rete", "rete"), ("/api/radio", "user"), ("/api/register/settings", "admin"), ("/api/register/invites", "admin"), ("/api/upload", "upload"), ("/api/tracks", "delete"), ("/api/cover", "delete"),
+RULES = (("/api/notifiche/nuove", None), ("/api/ytm/salva", "download"), ("/api/ytm", "user"), ("/api/spotify", "user"), ("/api/ext/playlists", "user"), ("/api/testi", "user"), ("/api/webradio", "user"), ("/api/chiave", None), ("/api/scelta", "download"), ("/api/origine", "user"), ("/api/benvenuto", None), ("/api/ascolti/server", "stats"), ("/api/ascolti", "user"), ("/api/import/playlist", "user"), ("/api/import/stato", "user"), ("/api/playlist/intelligente", "user"), ("/api/playlist/togli", "user"), ("/api/playlist/ordina", "user"), ("/api/notifiche", "user"), ("/api/bot", "user"), ("/api/casa/flusso", None), ("/api/casa/copertina", None), ("/api/casa/bluetooth", "admin"), ("/api/casa/dispositivo", "admin"), ("/api/casa", "user"), ("/api/sveglia", "user"), ("/api/homeassistant", "user"), ("/api/chiavi", "user"), ("/api/ha/", None), ("/api/amici", "user"), ("/api/collab", "user"), ("/api/manda", "user"), ("/api/blend", "user"), ("/api/password", "user"), ("/api/profilo", "user"), ("/api/avatar", "user"), ("/api/catalogo", "download"), ("/api/popolari", "user"), ("/api/novita", "user"), ("/api/stato", "admin"), ("/api/login", None), ("/api/logout", "user"), ("/api/log", "user"), ("/api/sicurezza", "admin"), ("/api/dispositivi", "user"), ("/api/update", "admin"), ("/api/youtube", "admin"), ("/api/indirizzo", "admin"), ("/api/users", "admin"), ("/api/fed", "admin"), ("/api/trasferimento", "admin"), ("/api/salute", "admin"), ("/api/rete/copia", "download"), ("/api/rete", "rete"), ("/api/radio", "user"), ("/api/register/settings", "admin"), ("/api/register/invites", "admin"), ("/api/upload", "upload"), ("/api/tracks", "delete"), ("/api/cover", "delete"),
          ("/api/download", "download"), ("/api/import", "download"), ("/api/album/scaletta", "download"), ("/api/discografia", "download"), ("/api/jobs", "download"), ("/api/search", "download"),
          ("/api/videos", "download"), ("/api/health", "user"), ("/api/spazio", "user"), ("/api/me", "user"), ("/api/logout", "user"),
          ("/api/history", "user"), ("/api/prefs", "user"), ("/api/live", "user"))
@@ -2900,6 +2907,8 @@ webradio.init(app, sys.modules[__name__])
 amici.init(app, sys.modules[__name__])
 utenti.init(app, sys.modules[__name__])
 ascolti.init(app, sys.modules[__name__])
+ytmusic.init(app, sys.modules[__name__])
+spotify.init(app, sys.modules[__name__])
 
 
 # ------------------------------------------------------------------ client

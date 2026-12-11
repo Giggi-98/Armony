@@ -935,6 +935,11 @@ def flusso(gettone, sid):
     s = sessione_di(gettone)
     if not A.dispositivi.is_local() or not s or not any(t.get("id") == sid for t in s.coda):
         return jsonify(error="Non trovato"), 404
+    if sid.startswith("ytm:"):
+        try:
+            return A.ytmusic.stream_casa(sid[4:], user=getattr(s, "user", None))
+        except Exception as e:
+            return jsonify(error=str(e)), 502
     h = {"Range": request.headers["Range"]} if request.headers.get("Range") else {}
     r = A.http.get(f"{A.NAVIDROME_URL}/rest/stream", params={**A.federazione.nd_params(), "id": sid, "format": "mp3", "maxBitRate": 320,
                                                              "estimateContentLength": "true"}, headers=h, stream=True, timeout=(5, 60))
@@ -947,6 +952,9 @@ def flusso(gettone, sid):
 def copertina(gettone, cid):
     if not A.dispositivi.is_local() or not sessione_di(gettone):
         return jsonify(error="Non trovato"), 404
+    if cid.startswith("ytm|"):
+        data, mt = A.ytmusic.cover_bytes(cid[4:])
+        return Response(data, mimetype=mt) if data else (jsonify(error="Non trovato"), 404)
     r = A.http.get(f"{A.NAVIDROME_URL}/rest/getCoverArt", params={**A.federazione.nd_params(), "id": cid, "size": 600}, timeout=15)
     return Response(r.content, status=r.status_code, mimetype=r.headers.get("Content-Type", "image/jpeg"))
 

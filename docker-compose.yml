@@ -68,6 +68,8 @@ services:
       NAVIDROME_ADMIN_PASS: "${NAVIDROME_ADMIN_PASS:-}"
       ARMONY_PORT: "${ARMONY_PORT:-8080}"
       ARMONY_POT_URL: "http://127.0.0.1:${POT_PORT:-4416}"
+      ARMONY_YTCACHE_MB: "${ARMONY_YTCACHE_MB:-2048}"
+      SPOTIFY_CLIENT_ID: "${SPOTIFY_CLIENT_ID:-}"
       ARMONY_MULTICAST: "1"
       # casse Bluetooth del mini PC: le tre ARMONY_BT_* le scrive deploy/bluetooth.sh. Senza, al loro posto /dev/null
       ARMONY_BT_UID: "${ARMONY_BT_UID:-}"

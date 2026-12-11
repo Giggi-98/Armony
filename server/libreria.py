@@ -603,6 +603,91 @@ def giro_controlli():
             A.diagnosi.log("avviso", "salute", f"controllo dei brani nuovi: {e}")
 
 
+@bp.get("/api/testi")
+def testi_get():
+    u = g.who.get("user") or "admin"
+    k = (request.args.get("k") or "").strip()[:240]
+    if not k:
+        return jsonify(offset=0, lrc=None, disabled=False)
+    r = db.one("SELECT offset, lrc, disabled FROM testi_extra WHERE user = ? AND k = ?", u, k)
+    if not r:
+        return jsonify(offset=0, lrc=None, disabled=False)
+    return jsonify(offset=float(r["offset"] or 0), lrc=r["lrc"], disabled=bool(r["disabled"]))
+
+
+@bp.put("/api/testi")
+def testi_put():
+    u = g.who.get("user") or "admin"
+    j = request.get_json(silent=True) or {}
+    k = (j.get("k") or "").strip()[:240]
+    if not k:
+        return jsonify(error="Chiave brano mancante"), 400
+    cur = db.one("SELECT offset, lrc, disabled FROM testi_extra WHERE user = ? AND k = ?", u, k)
+    off = float(j["offset"]) if "offset" in j else (float(cur["offset"]) if cur else 0.0)
+    off = max(-30.0, min(30.0, round(off, 2)))
+    lrc = j["lrc"] if "lrc" in j else (cur["lrc"] if cur else None)
+    if isinstance(lrc, str) and len(lrc) > 200_000:
+        return jsonify(error="Testo troppo lungo"), 400
+    dis = int(bool(j["disabled"])) if "disabled" in j else (int(cur["disabled"]) if cur else 0)
+    db.run("""INSERT INTO testi_extra (user, k, offset, lrc, disabled, updated) VALUES (?, ?, ?, ?, ?, ?)
+              ON CONFLICT(user, k) DO UPDATE SET offset = excluded.offset, lrc = excluded.lrc,
+              disabled = excluded.disabled, updated = excluded.updated""", u, k, off, lrc, dis, time.time())
+    # Se è un testo nuovo per un brano locale e l'utente ha permessi di modifica, aggiorna anche il file .lrc accanto al brano
+    saved_disk = False
+    tid = (j.get("tid") or "").strip()
+    if isinstance(lrc, str) and lrc.strip() and tid and not tid.startswith("ytm:") and (g.who.get("admin") or g.who.get("delete")):
+        try:
+            c = A.importa.nd()
+            try:
+                row = c.execute("SELECT m.path, l.path FROM media_file m JOIN library l ON l.id = m.library_id WHERE m.id = ?", (tid,)).fetchone()
+            finally:
+                c.close()
+            if row and row[1].rstrip("/") == A.NAVIDROME_MUSIC:
+                full = os.path.realpath(os.path.join(A.MUSIC_DIR, row[0]))
+                root = os.path.realpath(A.MUSIC_DIR)
+                if full.startswith(root + os.sep):
+                    lrc_path = os.path.splitext(full)[0] + ".lrc"
+                    with open(lrc_path, "w", encoding="utf-8") as f:
+                        f.write(lrc if lrc.endswith("\n") else lrc + "\n")
+                    saved_disk = True
+        except OSError:
+            pass
+    return jsonify(ok=True, offset=off, disabled=bool(dis), saved_disk=saved_disk)
+
+
+@bp.get("/api/testi/cerca")
+def testi_cerca():
+    q = (request.args.get("q") or "").strip()
+    artist = (request.args.get("artist") or "").strip()
+    title = (request.args.get("title") or "").strip()
+    params = {}
+    if q:
+        params["q"] = q
+    else:
+        if title:
+            params["track_name"] = title
+        if artist:
+            params["artist_name"] = re.split(r"\s*[,•&]\s*|\s+feat\.?\s+", artist, flags=re.I)[0]
+    if not params:
+        return jsonify(items=[])
+    try:
+        r = A.http.get("https://lrclib.net/api/search", params=params,
+                       headers={"User-Agent": "Armony (https://github.com/Giggi-98/Armony)"}, timeout=12)
+        if not r.ok:
+            return jsonify(items=[])
+        items = []
+        for x in (r.json() or [])[:15]:
+            items.append({
+                "id": x.get("id"), "title": x.get("trackName") or x.get("name") or "",
+                "artist": x.get("artistName") or "", "album": x.get("albumName") or "",
+                "duration": int(x.get("duration") or 0), "instrumental": bool(x.get("instrumental")),
+                "synced": x.get("syncedLyrics") or "", "plain": x.get("plainLyrics") or "",
+            })
+        return jsonify(items=items)
+    except Exception as e:
+        return jsonify(error=str(e), items=[]), 502
+
+
 def init(flask_app, host):
     global A
     A = host

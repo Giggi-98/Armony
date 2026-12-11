@@ -161,6 +161,29 @@ MIGRATIONS = [
     CREATE TABLE bot_canali (id TEXT PRIMARY KEY, nome TEXT NOT NULL, rete TEXT NOT NULL, chat TEXT, chat_nome TEXT,
                              utenti TEXT NOT NULL DEFAULT '[]', tipi TEXT NOT NULL DEFAULT '[]', created REAL NOT NULL);
     """,
+    # 19: YouTube Music e sincronizzazione Spotify per utente (ytmusic.py, spotify.py):
+    # credenziali esterne cifrate (Fernet), playlist esterne seguite/sincronizzate, abbinamenti video scelti
+    # dall'utente ("Versione sbagliata?") e registro additivo YtmSync per non toccare mai elementi manuali su YTM
+    """
+    CREATE TABLE conn_auth (user TEXT NOT NULL, svc TEXT NOT NULL, data TEXT NOT NULL, updated REAL NOT NULL,
+                            PRIMARY KEY (user, svc));
+    CREATE TABLE ext_playlists (id TEXT PRIMARY KEY, user TEXT NOT NULL, svc TEXT NOT NULL, ext_id TEXT NOT NULL,
+                                name TEXT NOT NULL, desc TEXT, cover TEXT, mode TEXT NOT NULL DEFAULT 'stream',
+                                pid TEXT, auto_sync INTEGER NOT NULL DEFAULT 1, items TEXT NOT NULL DEFAULT '[]',
+                                last_sync REAL, error TEXT, created REAL NOT NULL);
+    CREATE INDEX ext_playlists_user ON ext_playlists(user);
+    CREATE TABLE ytm_matches (k TEXT PRIMARY KEY, vid TEXT NOT NULL, title TEXT, artist TEXT, album TEXT,
+                              duration INTEGER, updated REAL NOT NULL);
+    CREATE TABLE ytm_ledger (user TEXT NOT NULL, kind TEXT NOT NULL, ref TEXT NOT NULL, ytm_id TEXT NOT NULL,
+                             created REAL NOT NULL, PRIMARY KEY (user, kind, ref));
+    """,
+    # 20: testi personalizzati e sincronia per utente (libreria.py, capacità "testi"): offset sincronizzato fra
+    # dispositivi, testo .lrc scelto/creato con Tap-to-Sync e opzione per nascondere il testo di un brano
+    """
+    CREATE TABLE testi_extra (user TEXT NOT NULL, k TEXT NOT NULL, offset REAL NOT NULL DEFAULT 0,
+                              lrc TEXT, disabled INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL,
+                              PRIMARY KEY (user, k));
+    """,
 ]
 
 _local = threading.local()

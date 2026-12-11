@@ -158,7 +158,10 @@ const I = {
   wifi: '<path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
-  thumb: '<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 21H7"/>'
+  thumb: '<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 21H7"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  pip: '<rect x="3" y="4" width="18" height="14" rx="2"/><rect x="12" y="10" width="7" height="6" rx="1" fill="currentColor"/>',
+  viz: '<path d="M4 14v-4M8 18V6M12 20V4M16 17V7M20 14v-4"/>'
 };
 const ic = (n, fill) => `<svg viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
 
@@ -174,12 +177,12 @@ const QUALITIES = {
 const DEFAULT_PREFS = {
   quality: '192', qualityMobile: 'same', offlineQ: '192', crossfade: 0, rg: 'track', rgPre: 0, night: false, speed: 1,
   eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eqOn: true, eqAuto: false, compat: false, lyricsOnline: true, syncQueue: true,
-  nick: '', stun: true, turn: { url: '', user: '', pass: '' }, theme: 'auto', volume: 1, visualizer: true, sync: true, live: true, deviceName: '', solo: false, cacheMB: 1024, autoplay: true,
+  nick: '', stun: true, turn: { url: '', user: '', pass: '' }, theme: 'auto', skinDark: 'nocturne', skinLight: 'carta', accentMode: 'theme', accentColor: '#ddff47', radius: 'auto', fontMode: 'auto', density: 'comfortable', uiScale: 1, grain: true, volKnob: true, seekWave: true, edgeLight: false, customTheme: null, volume: 1, visualizer: true, sync: true, live: true, deviceName: '', solo: false, cacheMB: 1024, autoplay: true,
   notifOn: false, nImport: true, nDownload: true, nJam: true, nDev: true, nAmici: true
 };
 const P = Object.assign({}, DEFAULT_PREFS, store.get('prefs', {}));
 // restano su questo dispositivo anche con la sincronizzazione attiva
-const DEVICE_PREFS = ['compat', 'volume', 'sync', 'live', 'deviceName', 'solo', 'cacheMB', 'notifOn', 'nImport', 'nDownload', 'nJam', 'nDev', 'nAmici'];
+const DEVICE_PREFS = ['compat', 'volume', 'uiScale', 'sync', 'live', 'deviceName', 'solo', 'cacheMB', 'notifOn', 'nImport', 'nDownload', 'nJam', 'nDev', 'nAmici'];
 const savePrefs = () => { store.set('prefs', P); store.set('prefsAt', Date.now()); PrefSync.schedule(); };
 const S = {
   servers: store.get('servers', []),
@@ -334,19 +337,22 @@ let coverBust = 0;
 // per il registro eventi: un indirizzo senza credenziali (token, sale, gettone, password)
 const safeUrl = u => String(u || '').replace(/([?&](t|s|k|p|token)=)[^&]*/g, '$1…');
 const reteUrl = (s, path, p) => absUrl(s.url) + '/api/rete/' + path + '?' + new URLSearchParams({ ...p, ...(s.tk ? { k: s.tk } : { token: s.session || '' }) });
+const ytmUrl = (s, path, p) => absUrl(s.url) + '/api/ytm/' + path + '?' + new URLSearchParams({ ...p, ...(s.tk ? { k: s.tk } : { token: s.session || '' }) });
 const coverUrl = (coverArt, size = 300, sid) => {
   const s = srv(sid); if (!coverArt || !s) return '';
   if (s.local) return Local.cover(coverArt, size);
   if (String(coverArt).startsWith('rete|')) { const [, r, id] = coverArt.split('|'); return reteUrl(s, 'cover', { r, id, size }); }
+  if (String(coverArt).startsWith('ytm|')) return ytmUrl(s, 'cover', { id: coverArt.slice(4) });
   return apiUrl(s, 'getCoverArt', { id: coverArt, size, ...(coverBust ? { v: coverBust } : {}) });
 };
 // lo stesso brano anche se l'oggetto è un altro: da telecomando currentTrack() ne crea uno nuovo a ogni stato ricevuto,
 // e il confronto per identità faceva credere che il brano fosse cambiato (testi e dettagli non arrivavano mai)
 const sameTrack = (a, b) => !!a && !!b && key(a) === key(b);
-// t.web: una radio da internet (radio.js, WebRadio): la diretta passa dal server
+// t.web: una radio da internet (radio.js, WebRadio): la diretta passa dal server; t.ytm: stream YouTube Music con cache LRU
 const streamUrl = (t, q = activeQuality()) => t.web ? `${absUrl(srv(t.serverId)?.url || S.dl.url)}/api/webradio/${encodeURIComponent(t.web)}/ascolta?${authQ(srv(t.serverId) || dlSrv(), S.dl.token)}`
   : srv(t.serverId)?.local ? Local.stream(t.id)
   : t.fed ? reteUrl(srv(t.serverId), 'stream', { r: t.fed.r, id: t.fed.id, ...QUALITIES[q].params })
+  : t.ytm?.vid ? ytmUrl(srv(t.serverId) || dlSrv(), 'stream', { vid: t.ytm.vid, q })
   : apiUrl(srv(t.serverId), 'stream', { id: t.id, ...QUALITIES[q].params, ...(Sost.bust[key(t)] ? { b: Sost.bust[key(t)] } : {}) });
 const imgTag = (coverArt, size, sid) => { const u = coverUrl(coverArt, size, sid); return u ? `<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">` : ''; };
 
@@ -472,10 +478,16 @@ function skeleton(r, id) {
     : h + '<div style="margin-top:18px">' + rows(8) + '</div>';
   return `<div class="sk-page" aria-busy="true" aria-label="Caricamento">${body}</div>`;
 }
-const beat = el => { if (el && !calm()) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(.92)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' }); };
-// "aggiunto alla coda": un punto ambra vola dal tasto premuto all'icona della coda nel lettore
+const beat = el => {
+  if (!el || calm()) return;
+  el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(.94)' }, { transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  el.classList.remove('hburst'); void el.offsetWidth; el.classList.add('hburst');
+  setTimeout(() => el.classList.remove('hburst'), 420);
+};
+// "aggiunto alla coda": un punto vola dal tasto premuto all'icona della coda nel lettore (anche su telefono)
 function flyToQueue(from) {
-  const q = $('#bQueue'); if (!from || !q || calm()) return;
+  const q = [$('#bQueue'), $('#bQueueM'), $('#npBtn')].find(x => x && x.getBoundingClientRect().width > 0);
+  if (!from || !q || calm()) return;
   const a = from.getBoundingClientRect(), b = q.getBoundingClientRect(); if (!b.width || !a.width) return;
   const x0 = a.left + a.width / 2, y0 = a.top + a.height / 2;
   const f = document.createElement('div'); f.className = 'fly'; f.style.left = x0 - 6 + 'px'; f.style.top = y0 - 6 + 'px'; f.innerHTML = '<i></i>';
@@ -531,7 +543,7 @@ function navToggle(g, open) {
   store.set('navOpen', { ...store.get('navOpen', {}), [g]: open });
 }
 const view = $('#view');
-const ROUTE_PARENT = { playlist: 'libreria', collab: 'libreria', mix: 'home', album: 'libreria', artista: 'libreria', 'album-dz': 'libreria', 'artista-dz': 'libreria', genere: 'libreria', decennio: 'libreria' };
+const ROUTE_PARENT = { playlist: 'libreria', collab: 'libreria', mix: 'home', album: 'libreria', artista: 'libreria', 'album-dz': 'libreria', 'artista-dz': 'libreria', genere: 'libreria', decennio: 'libreria', ytm: 'cerca', fonti: 'libreria' };
 // su telefono: fino a quattro sezioni nella barra in basso (scelte in Impostazioni → Aspetto, o tenendo premuta la barra),
 // le altre nel foglio "Altro". Si salvano su questo dispositivo; una sezione che non esiste più riporta al predefinito
 const TABS_DEF = ['home', 'cerca', 'libreria', 'jam'];
@@ -559,7 +571,8 @@ async function route() {
   const fn = Disp.gate(r) || {
     home: vHome, cerca: vSearch, libreria: vLibrary, artista: vArtist, album: vAlbum, 'artista-dz': vArtistDz, 'album-dz': vAlbumDz, genere: vGenre, decennio: vDecade,
     playlist: id ? vPlaylist : vPlaylists, preferiti: vStarred, coda: vQueue, ora: vNow, amici: vFriends, offline: vOffline,
-    statistiche: vStats, scarica: vDownload, notifiche: vNotifiche, mix: vMix, testo: vLyrics, video: vVideo, impostazioni: vSettings, jam: vJam, tasti: vKeys, invito: vInvite, rete: vRete, radio: vRadio, abbina: vAbbina, benvenuto: vBenvenuto, collab: vCollab, federazione: vFederazione
+    statistiche: vStats, scarica: vDownload, notifiche: vNotifiche, mix: vMix, testo: vLyrics, video: vVideo, impostazioni: vSettings, jam: vJam, tasti: vKeys, invito: vInvite, rete: vRete, radio: vRadio, abbina: vAbbina, benvenuto: vBenvenuto, collab: vCollab, federazione: vFederazione,
+    ytm: x => Fonti.vYtm(x), fonti: x => Fonti.vFonti(x)
   }[r] || vHome;
   const changed = location.hash !== Scene.hash, from = Scene.r, n = ++Scene.nav;
   if (changed && Scene.hash) Scene.back = Scene.r === 'ora' || Scene.r === 'testo' ? Scene.back : Scene.hash;  // dove torna la freccia del lettore
@@ -583,6 +596,7 @@ async function route() {
       <div class="row" style="justify-content:center"><button class="btn" onclick="route()">Riprova</button><a class="btn" href="#/impostazioni">Impostazioni</a>${Local.on() && !srv()?.local ? '<button class="btn" data-act="phone" data-do="use">Musica del telefono</button>' : Offline.keys.size ? '<a class="btn" href="#/offline">Ascolta offline</a>' : ''}</div></div>`;
   }
   if (!changed && r !== 'ora' && !stale(n)) window.scrollTo(0, 0);
+  if (!stale(n) && typeof Temi !== 'undefined') Temi.wireShelves(view);
 }
 
 /* ================= componenti ================= */
@@ -853,7 +867,21 @@ async function vHome() {
   const dec = Object.entries(byDec).sort((a, b) => b[1] - a[1])[0]?.[0];
   const mix = (act, title, sub, icon, hue, extra = '') => `<button class="hmix" data-act="${act}" ${extra} style="--h1:${hue}">
     <span class="hmix-art">${ic(icon)}<b>${title}</b></span><span class="hmix-t"><b>${title}</b><small>${sub}</small></span></button>`;
-  view.innerHTML = `<div class="stories" id="presStories" data-pres hidden></div><h1 class="hhello">${hello}${P.nick || s.user ? ', ' + esc(P.nick || s.user) : ''}</h1>
+  const who = P.nick || s.user || '';
+  const today = new Date().toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }).toUpperCase();
+  const curT = S.queue[S.index], contAlb = curT && srv(curT.serverId) ? null : L(recent)[0];
+  const contHtml = curT ? `<button class="hcont" id="hCont" type="button">
+      <span class="hcont-art">${curT.coverArt ? imgTag(curT.coverArt, 220, curT.serverId) : ic('album')}</span>
+      <span class="hcont-info"><span class="mono-label">Continua dove eri rimasto</span><b>${esc(curT.title)}</b><small>${esc(curT.artist || '')}${curT.album ? ' · ' + esc(curT.album) : ''}</small></span>
+      <span class="hcont-play" aria-hidden="true">${ic(isPlaying() ? 'pause' : 'play', true)}</span></button>`
+    : contAlb ? `<button class="hcont" id="hContAlb" type="button" data-id="${esc(contAlb.id)}">
+      <span class="hcont-art">${imgTag(contAlb.coverArt, 220)}</span>
+      <span class="hcont-info"><span class="mono-label">Riprendi ad ascoltare</span><b>${esc(contAlb.name)}</b><small>${esc(contAlb.artist || '')}${contAlb.year ? ' · ' + contAlb.year : ''}</small></span>
+      <span class="hcont-play" aria-hidden="true">${ic('play', true)}</span></button>` : '';
+  view.innerHTML = `<div class="stories" id="presStories" data-pres hidden></div>
+    <div class="hhello-row"><h1 class="hhello">${hello}${who ? ', <span class="hl-light">' + esc(who) + '</span>' : ', <span class="hl-light">cosa ascoltiamo?</span>'}</h1>
+      <div class="hmeta mono-label"><span>${esc(today)}</span><span id="hMetaCnt">${esc(s.name)}</span></div></div>
+    ${contHtml}
     <div class="hradio-box" id="radioRow" hidden></div><div id="resume"></div><div id="friendsStrip"></div>
     ${quick.length ? `<div class="quick">${quick.map(a => `<div class="qk" data-act="album" data-id="${esc(a.id)}" role="link" tabindex="0">
       <span class="qk-art">${imgTag(a.coverArt, 160)}</span><b>${esc(a.name)}</b>
@@ -872,6 +900,16 @@ async function vHome() {
     ${L(freq).length ? secHead('I più ascoltati', 'frequent') + albumGrid(L(freq), { strip: true }) : ''}
     ${secHead('Da riscoprire', 'random')}${albumGrid(L(rnd), { strip: true })}<div id="newRel"></div>`;
   newReleases(n);
+  if ($('#hCont')) {
+    $('#hCont').onclick = () => { if (!isPlaying()) ctlToggle(); else location.hash = '#/ora'; };
+    const cu = curT?.coverArt && srv(curT.serverId) ? coverUrl(curT.coverArt, 120, curT.serverId) : '';
+    if (cu) Glow.colors(cu).then(c => { if (c && Glow.usable(c) && $('#hCont')) $('#hCont').style.setProperty('--hc', Glow.tone(c.c1, .42, c.neutral)); });
+  } else if ($('#hContAlb')) {
+    $('#hContAlb').onclick = () => playAlbum($('#hContAlb').dataset.id);
+    const cu = contAlb?.coverArt ? coverUrl(contAlb.coverArt, 120) : '';
+    if (cu) Glow.colors(cu).then(c => { if (c && Glow.usable(c) && $('#hContAlb')) $('#hContAlb').style.setProperty('--hc', Glow.tone(c.c1, .42, c.neutral)); });
+  }
+  if (typeof Temi !== 'undefined') Temi.wireShelves(view);
   if (Radio.ok()) { window.autoAnimate?.($('#radioRow')); Radio.paintAll(); if (!Live.es) Radio.load(); }
   // «Riprendi»: solo quando un altro tuo dispositivo si è fermato da un po' (riapri l'app ore dopo) e adesso non suona
   // niente, né qui né altrove: se un dispositivo sta suonando c'è «Dove suona», non serve riprendere
@@ -905,6 +943,7 @@ async function newReleases(n) {
   let r; try { r = await dlApi('/api/novita?artists=' + encodeURIComponent(top.join('|'))); } catch { return; }
   const box = $('#newRel'); if (!box || stale(n) || !r.items.length) return;
   box.innerHTML = `<div class="shelf-head"><h2>Nuove uscite</h2></div><div class="cards shelf">${r.items.map(a => discoCard({ type: a.type, year: a.date?.slice(0, 4), x: { id: a.dz, cover: a.cover, title: a.title } }).replace('</small></div>', ` · ${esc(a.artist)}</small></div>`)).join('')}</div>`;
+  if (typeof Temi !== 'undefined') Temi.wireShelves(box);
 }
 async function vLibrary(tab) {
   if (!srv()) return noServer();
@@ -912,7 +951,12 @@ async function vLibrary(tab) {
   const n = Scene.nav;
   // tempo reale: artisti, album e generi arrivati con un download compaiono da soli (evento 'libreria')
   const live = f => { const on = () => { Bus.removeEventListener('libreria', on); if (!stale(n)) f(); }; Bus.addEventListener('libreria', on); };
-  const tabs = `<div class="lhead"><h1>Libreria</h1></div><div class="lpills" role="navigation" aria-label="Sezioni della libreria">${[['playlist', 'Playlist'], ['artisti', 'Artisti'], ['album', 'Album'], ['cronologia', 'Cronologia'], ['generi', 'Generi'], ['brani', 'Brani a caso']].map(([k, l]) => `<a href="#/libreria/${k}" class="${k === tab ? 'on' : ''}"${k === tab ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</div>`;
+  const libTabs = [['playlist', 'Playlist'], ...(typeof Fonti !== 'undefined' && (Fonti.spOk() || Fonti.ytmOk()) ? [['fonti', 'Spotify & YTM']] : []), ['artisti', 'Artisti'], ['album', 'Album'], ['cronologia', 'Cronologia'], ['generi', 'Generi'], ['brani', 'Brani a caso']];
+  const tabs = `<div class="lhead"><h1>Libreria</h1></div><div class="lpills" role="navigation" aria-label="Sezioni della libreria">${libTabs.map(([k, l]) => `<a href="#/libreria/${k}" class="${k === tab ? 'on' : ''}"${k === tab ? ' aria-current="page"' : ''}>${l}</a>`).join('')}</div>`;
+  if (tab === 'fonti' && typeof Fonti !== 'undefined') {
+    view.innerHTML = tabs + '<div id="extBox"><div class="sk-page">' + SK.row.repeat(4) + '</div></div>';
+    return Fonti.renderExtList($('#extBox'), n);
+  }
   if (tab === 'cronologia') {
     // gli ultimi ascolti, per giorno (lo storico è quello di tutti i tuoi dispositivi se la sincronizzazione è accesa)
     const h = (await Stats.all()).sort((a, b) => b.ts - a.ts).slice(0, 400);
@@ -1263,9 +1307,10 @@ let searchFocus = false;  // la lente in alto (telefono): Cerca si apre con il c
 async function vSearch() {
   if (!srv()) return noServer();
   const n = Scene.nav;
-  view.innerHTML = `<h1 class="hhello">Cerca</h1>
+  view.innerHTML = `<div class="lhead"><h1 class="hhello">Cerca</h1>${typeof LyrTools !== 'undefined' && LyrTools.cap() ? `<button class="btn sm" id="sByLyr">${ic('lyrics')} Da una frase</button>` : ''}</div>
     <label class="hsearch">${ic('search')}<input type="search" id="q" placeholder="Cosa vuoi ascoltare?" aria-label="Cerca brani, artisti, album" enterkeyhint="search" autocomplete="off"></label>
     <div id="res"></div>`;
+  $('#sByLyr')?.addEventListener('click', () => LyrTools.searchByLineDialog());
   let t;
   const q = $('#q'); q.value = sessionStorage.getItem('armony:q') || '';
   if (searchFocus || (!NATIVE && matchMedia('(pointer:fine)').matches)) q.focus();
@@ -1304,8 +1349,9 @@ async function vSearch() {
       if (q.value.trim() !== v || stale(n)) return;  // nel frattempo si è scritto altro o cambiato pagina
       const ar = arr(r.artist), al = arr(r.album), so = arr(r.song).map(x => norm(x)), V = cleanTxt(v);
       if (!ar.length && !al.length && !so.length) {
-        $('#res').innerHTML = `<div class="empty hres"><h3>Nessun risultato per "${esc(v)}"</h3><p>Controlla come l'hai scritto, oppure cercalo online e scaricalo.</p>
-          <a class="btn primary" href="#/scarica/cerca/${encodeURIComponent(v)}">${ic('down')} Cerca "${esc(v)}" online</a></div><div id="catRes"></div><div id="netRes"></div>`;
+        $('#res').innerHTML = `<div class="empty hres"><h3>Nessun risultato in libreria per "${esc(v)}"</h3><p>Controlla YouTube Music qui sotto per ascoltare subito, oppure cerca online.</p>
+          <a class="btn primary" href="#/scarica/cerca/${encodeURIComponent(v)}">${ic('down')} Cerca "${esc(v)}" online</a></div><div id="ytmRes"></div><div id="catRes"></div><div id="netRes"></div>`;
+        if (typeof Fonti !== 'undefined') Fonti.search(v, n, q);
         catSearch(v, n, q); return netSearch(v, n, q);
       }
       // risultato migliore: l'artista se il nome coincide con la ricerca, altrimenti il primo album, altrimenti il primo brano
@@ -1322,8 +1368,8 @@ async function vSearch() {
         ${top.length ? `<section class="hbest-songs"><div class="hsec"><h2>Brani</h2>${so.length > 4 ? `<button class="hsec-more" id="allSongs">Mostra tutti (${so.length})</button>` : ''}</div><div id="songsBox">${songList(top)}</div></section>` : ''}
         </div>
         ${ar.length ? `<div class="hsec"><h2>Artisti</h2></div><div class="hgrid shelf">${ar.map(lArtistCard).join('')}</div>` : ''}
-        ${al.length ? `<div class="hsec"><h2>Album</h2></div>${albumGrid(al, { strip: true })}` : ''}<div id="plRes"></div><div id="catRes"></div><div id="netRes"></div></div>`;
-      plSearch(V, n, q, v); catSearch(v, n, q); netSearch(v, n, q);
+        ${al.length ? `<div class="hsec"><h2>Album</h2></div>${albumGrid(al, { strip: true })}` : ''}<div id="plRes"></div><div id="ytmRes"></div><div id="catRes"></div><div id="netRes"></div></div>`;
+      plSearch(V, n, q, v); if (typeof Fonti !== 'undefined') Fonti.search(v, n, q); catSearch(v, n, q); netSearch(v, n, q);
       $('#allSongs')?.addEventListener('click', e => { $('#songsBox').innerHTML = listActions() + songList(so); e.target.remove(); $('#res .hbest-wrap').classList.add('open'); });
     } catch (e) { $('#res').innerHTML = `<p class="sub">${esc(e.message)}</p>`; }
   };
@@ -2234,6 +2280,7 @@ const PrefSync = {
 
 /* ================= testi ================= */
 function parseLrc(text) {
+  if (typeof LyrTools !== 'undefined') return LyrTools.parseEnhanced(text);
   let offset = 0; const lines = [];
   for (const raw of text.split(/\r?\n/)) {
     const o = raw.match(/^\[offset:\s*([+-]?\d+)\]/i); if (o) { offset = +o[1] / 1000; continue; }
@@ -2249,10 +2296,14 @@ const Lyrics = {
   async get(t) {
     if (t?.web) return null;  // radio da internet: niente testo
     const k = key(t); if (this.cache.has(k)) return this.cache.get(k);
+    // preferenze / .lrc personalizzato salvato sul server (offset sincronizzato fra dispositivi)
+    const ex = typeof LyrTools !== 'undefined' ? await LyrTools.loadExtra(t) : null;
+    if (ex?.disabled) { const r = { disabled: true }; this.cache.set(k, r); return r; }
+    if (ex?.lrc) { const r = { ...parseLrc(ex.lrc), src: 'Personalizzato' }; this.cache.set(k, r); return r; }
     // salvato offline insieme al brano: senza rete il testo c'è lo stesso
     if (Offline.has(t)) { try { const r = await DB.get('offline', key(t)); if (r?.lyr) { this.cache.set(k, r.lyr); return r.lyr; } } catch {} }
     let res = null, fail = false; const s = srv(t.serverId);
-    if (s) {
+    if (s && !t.ytm) {
       try {
         const L = arr((await api('getLyricsBySongId', { id: t.id }, s)).lyricsList?.structuredLyrics);
         const best = L.find(x => x.synced) || L[0];
@@ -2564,7 +2615,7 @@ const Engine = {
     const a = this.el, t = currentTrack(); if (!t) return;
     if (this.scrobbled !== key(t) + '@' + S.index && a.currentTime > Math.min(240, (t.duration || 60) / 2)) {
       this.scrobbled = key(t) + '@' + S.index;
-      if (srv(t.serverId) && !t.fed && !t.web) { const at = Date.now(); api('scrobble', { id: t.id, submission: true }, srv(t.serverId)).catch(() => Scrob.keep(t, at)); }
+      if (srv(t.serverId) && !t.fed && !t.web && !t.ytm) { const at = Date.now(); api('scrobble', { id: t.id, submission: true }, srv(t.serverId)).catch(() => Scrob.keep(t, at)); }
       Stats.add(t);
     }
     if (Radio.st) return;  // la radio la manda avanti radio.js, secondo l'orario del server
@@ -2804,7 +2855,7 @@ const Wave = {
     this.w = r.width; this.h = r.height; this.cv.width = Math.round(r.width * d); this.cv.height = Math.round(r.height * d);
     this.g.setTransform(d, 0, 0, d, 0, 0); this.draw();
   },
-  set(playing) { this.target = playing && !calm() ? 1 : 0; if (calm()) this.amp = this.target; this.kick(); },
+  set(playing) { this.target = playing && !calm() && P.seekWave !== false ? 1 : 0; if (calm() || P.seekWave === false) this.amp = this.target; this.kick(); },
   kick() {
     if (this.raf || document.hidden || (this.amp === 0 && this.target === 0)) return this.draw();
     this.last = performance.now(); this.raf = requestAnimationFrame(n => this.frame(n));
@@ -3010,8 +3061,9 @@ const Glow = {
     el.style.setProperty('--g1', this.tone(c.c1, .5, c.neutral));
     el.style.setProperty('--g2', this.tone(c.c2, .34, c.neutral));
     document.documentElement.dataset.glow = where;
+    if (typeof Temi !== 'undefined') Temi.Backdrop.kick();
   },
-  off() { this.tok++; delete document.documentElement.dataset.glow; },
+  off() { this.tok++; delete document.documentElement.dataset.glow; if (typeof Temi !== 'undefined') Temi.Backdrop.kick(); },
   // una copertina senza colore nel tema chiaro darebbe una macchia grigia, non una luce
   usable(c) { return !!c && (!c.neutral || lumOf(getComputedStyle(document.documentElement).getPropertyValue('--bg')) < .2); },
   // la traccia nel lettore: il colore del brano in riproduzione sulla barra di avanzamento
@@ -3054,41 +3106,73 @@ async function vLyrics() {
   if (!t) { location.replace('#/ora'); return; }
   const cover = t.coverArt && srv(t.serverId) ? coverUrl(t.coverArt, 300, t.serverId) : '';
   Glow.off(); document.documentElement.style.removeProperty('--lyr-bg');
-  view.innerHTML = `<div class="lyrpage" id="lyrPage">
+  view.innerHTML = `<div class="lyrpage${P.karaoke ? ' karaoke' : ''}" id="lyrPage">
     <div class="lyrhead"><button class="icon-btn" data-act="lyrclose" aria-label="Chiudi il testo">${ic('chev')}</button>
       <span class="pic">${cover ? `<img src="${esc(cover)}" alt="">` : ic('album')}</span>
-      <span class="grow"><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span></div>
+      <span class="grow"><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span>
+      <div class="lyr-acts" id="lyrActs"></div></div>
     <div class="lyrbig" id="lyrBig"><p class="lyrmsg">Cerco il testo…</p></div><div class="lyrfoot" id="lyrFoot"></div></div>`;
   lyrTint($('#lyrPage'), t); lyrFit(); Marquee.all(view);
   const lyr = await Lyrics.get(t);
-  const box = $('#lyrBig');
+  const box = $('#lyrBig'), acts = $('#lyrActs');
   if (!box || !sameTrack(currentTrack(), t)) return;
-  if (!lyr || lyr.instrumental) {
-    box.innerHTML = `<p class="lyrmsg">${lyr ? 'Brano strumentale.' : `Nessun testo per questo brano.${P.lyricsOnline ? '' : ' Attiva la ricerca online dei testi nelle impostazioni.'}`}</p>`;
+  const reload = () => { Lyrics.cache.delete(key(t)); vLyrics(); };
+  if (acts && typeof LyrTools !== 'undefined') {
+    const hasRom = lyr?.lines?.some(l => LyrTools.needsRom(l.v));
+    acts.innerHTML = `${lyr?.synced ? `<button class="btn sm${P.karaoke ? ' on' : ''}" id="lyrKar" title="Modalità Karaoke (Shift+L)">Karaoke</button>` : ''}
+      ${hasRom ? `<button class="btn sm${P.romLyr ? ' on' : ''}" id="lyrRom" title="Traslittera in caratteri latini">A→a</button>` : ''}
+      ${lyr?.lines?.length ? `<button class="btn sm" id="lyrShare" title="Condividi card testo">${ic('share')} Card</button>` : ''}
+      <button class="btn sm" id="lyrSyncBtn" title="Sincronizza testo a mano">Sincronizza</button>
+      <button class="btn sm" id="lyrPickBtn" title="Testo sbagliato?">Altro testo</button>`;
+    $('#lyrKar')?.addEventListener('click', e => { P.karaoke = !P.karaoke; savePrefs(); $('#lyrPage')?.classList.toggle('karaoke', P.karaoke); e.currentTarget.classList.toggle('on', P.karaoke); });
+    $('#lyrRom')?.addEventListener('click', () => { P.romLyr = !P.romLyr; savePrefs(); vLyrics(); });
+    $('#lyrShare')?.addEventListener('click', () => LyrTools.shareCard(t, lyr, Math.max(0, lyrIndex(lyr, t))));
+    $('#lyrSyncBtn').onclick = () => LyrTools.syncer(t, lyr, reload);
+    $('#lyrPickBtn').onclick = () => LyrTools.picker(t, reload);
+  }
+  if (!lyr || lyr.instrumental || lyr.disabled) {
+    box.innerHTML = `<p class="lyrmsg">${lyr?.disabled ? 'Testo nascosto per questo brano.' : lyr ? 'Brano strumentale.' : `Nessun testo per questo brano.${P.lyricsOnline ? '' : ' Attiva la ricerca online dei testi nelle impostazioni.'}`}</p>`;
     return;
   }
   box.classList.toggle('plain', !lyr.synced);
-  box.innerHTML = lyr.lines.map((l, i) => `<p data-i="${i}">${esc(l.v) || '♪'}</p>`).join('');
+  box.innerHTML = lyr.lines.map((l, i) => {
+    const cls = l.voice === 2 ? ' class="v2"' : l.voice === 3 ? ' class="bg"' : '';
+    const inner = l.words ? l.words.map((w, wi) => `<span class="kw" data-wt="${w.t}">${esc(w.w)}</span>`).join('') : (esc(l.v) || '♪');
+    const rom = P.romLyr && typeof LyrTools !== 'undefined' ? LyrTools.romanize(l.v) : '';
+    return `<p data-i="${i}"${cls}>${inner}${rom ? `<span class="rom">${esc(rom)}</span>` : ''}</p>`;
+  }).join('');
   const off = () => store.get('lyrOff:' + key(t), 0);
-  $('#lyrFoot').innerHTML = `<span>Fonte: ${esc(lyr.src || '')}</span>${lyr.synced ? `<span class="row">Sincronia <button class="btn sm" data-off="-0.5" aria-label="Testo prima di mezzo secondo">−0,5</button><span id="offv">${off().toFixed(1)} s</span><button class="btn sm" data-off="0.5" aria-label="Testo dopo mezzo secondo">+0,5</button></span>` : ''}`;
+  $('#lyrFoot').innerHTML = `<span>Fonte: ${esc(lyr.src || '')}</span>${lyr.synced ? `<span class="row">Sincronia <button class="btn sm" data-off="-0.25" aria-label="Testo prima">−0,25</button><span id="offv" class="mono-num">${off().toFixed(2)} s</span><button class="btn sm" data-off="0.25" aria-label="Testo dopo">+0,25</button></span>` : ''}`;
   if (!lyr.synced) return;
-  $$('#lyrFoot [data-off]').forEach(b => b.onclick = () => { const v = +(off() + +b.dataset.off).toFixed(1); store.set('lyrOff:' + key(t), v); $('#offv').textContent = v.toFixed(1) + ' s'; });
-  box.onclick = e => { const p = e.target.closest('p[data-i]'); if (p && lyr.lines[+p.dataset.i].t != null) { held = 0; ctlSeek(lyr.lines[+p.dataset.i].t - off() + .05); } };
-  // scorrere a mano ferma lo scorrimento automatico per 3,5 s, poi torna alla riga cantata
-  let last = -2, held = 0, wait = false;
+  $$('#lyrFoot [data-off]').forEach(b => b.onclick = () => {
+    const v = +(off() + +b.dataset.off).toFixed(2);
+    store.set('lyrOff:' + key(t), v); $('#offv').textContent = v.toFixed(2) + ' s';
+    if (typeof LyrTools !== 'undefined') LyrTools.saveExtra(t, { offset: v }).catch(() => {});
+  });
+  box.onclick = e => { const p = e.target.closest('p[data-i]'); if (p && lyr.lines[+p.dataset.i].t != null) { held = 0; ctlSeek(lyr.lines[+p.dataset.i].t - off() + .05); kick(); } };
+  // scorrere a mano ferma lo scorrimento automatico per 3,5 s, poi torna alla riga cantata; 0 FPS in pausa!
+  let last = -2, held = 0, wait = false, rafId = 0;
   const hold = () => { held = Date.now() + 3500; wait = true; };
   ['wheel', 'touchmove'].forEach(ev => box.addEventListener(ev, hold, { passive: true }));
   const ps = [...box.children];
   const tick = () => {
+    rafId = 0;
     if (!box.isConnected) return;
-    const idx = lyrIndex(lyr, t), free = Date.now() > held;
+    const pos = playPos() + off(), idx = lyrIndex(lyr, t), free = Date.now() > held;
     if (idx !== last || (wait && free)) {
       if (idx !== last) ps.forEach((el, i) => { el.classList.toggle('on', i === idx); el.classList.toggle('past', i < idx); });
       last = idx;
       if (free) { wait = false; const el = ps[Math.max(0, idx)]; if (el) box.scrollTo({ top: el.offsetTop - box.clientHeight * .3, behavior: calm() ? 'auto' : 'smooth' }); }
     }
-    requestAnimationFrame(tick);
+    if (lyr.enhanced && idx >= 0 && ps[idx]) {
+      ps[idx].querySelectorAll('.kw').forEach(sp => sp.classList.toggle('done', parseFloat(sp.dataset.wt) <= pos));
+    }
+    if (isPlaying() && !document.hidden) rafId = requestAnimationFrame(tick);
   };
+  const kick = () => { if (!rafId && box.isConnected) rafId = requestAnimationFrame(tick); };
+  const onP = () => kick();
+  Bus.addEventListener('play', onP); Bus.addEventListener('time', onP);
+  viewInterval(() => { if (!box.isConnected) { Bus.removeEventListener('play', onP); Bus.removeEventListener('time', onP); } }, 2000);
   tick();
 }
 addEventListener('hashchange', () => { if (!location.hash.startsWith('#/testo')) document.documentElement.style.removeProperty('--lyr-bg'); if (!location.hash.startsWith('#/ora')) document.documentElement.style.removeProperty('--np-bg'); });
@@ -3139,10 +3223,12 @@ async function vNow() {
       <div class="np-art mobile-only">${t.coverArt && srv(t.serverId) ? `<img src="${esc(coverUrl(t.coverArt, 600, t.serverId))}" alt="">` : `<span>${ic('album')}</span>`}</div>
       <div class="bigdisc ${isPlaying() ? 'spin' : ''}" id="bigdisc"><canvas id="viz" width="640" height="640"></canvas>
         <div class="rec">${t.coverArt && srv(t.serverId) ? `<img src="${esc(coverUrl(t.coverArt, 600, t.serverId))}" alt="">` : '<div class="lbl"></div>'}</div></div>
-      <div class="now-title"><h1>${esc(t.title)}</h1><button class="icon-btn now-star" id="nowStar" aria-label="Preferito"></button>${t.web ? '' : `<button class="icon-btn now-lyr mobile-only" data-act="lyropen" aria-label="Testo" title="Testo">${ic('mic')}</button>`}</div>
+      <div class="now-title"><h1>${esc(t.title)}</h1><button class="icon-btn now-star" id="nowStar" aria-label="Preferito"></button>${typeof Viz !== 'undefined' ? `<button class="icon-btn mobile-only" id="nowVizM" aria-label="Visualizzatore" title="Visualizzatore">${ic('viz')}</button>` : ''}${t.web ? '' : `<button class="icon-btn now-lyr mobile-only" data-act="lyropen" aria-label="Testo" title="Testo">${ic('mic')}</button>`}</div>
       <p class="sub now-meta">${t.artists ? t.artists.map(a => `<a class="ar" href="#/artista/${encodeURIComponent(a.id)}">${esc(a.name)}</a>`).join(', ') : t.artistId ? `<a href="#/artista/${encodeURIComponent(t.artistId)}">${esc(t.artist)}</a>` : esc(t.artist)}${t.album ? ` · ${t.albumId ? `<a href="#/album/${encodeURIComponent(t.albumId)}">${esc(t.album)}</a>` : esc(t.album)}` : ''}</p>
       <div class="row now-acts">
         <button class="btn sm" data-act="nowmore">${ic('more')} Azioni</button>
+        ${typeof Viz !== 'undefined' ? `<button class="btn sm" id="nowVizBtn">${ic('viz')} Visualizzatore</button>` : ''}
+        ${typeof MiniPip !== 'undefined' && MiniPip.ok() ? `<button class="btn sm desk-only" id="nowPipBtn">${ic('pip')} Mini-lettore</button>` : ''}
         <button class="btn sm" data-act="sleep">${ic('moon')} Timer</button>
         <button class="btn sm" data-act="speed">${ic('speed')} ${P.speed}×</button>
         <button class="btn sm" data-act="eq">${ic('sliders')} Equalizzatore</button>
@@ -3152,6 +3238,9 @@ async function vNow() {
     <div><div class="tabs">${[['lyr', 'Testi'], ['next', 'Prossimi'], ['info', 'Dettagli']].map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="nowPane"></div></div></div>`;
   view.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { sessionStorage.setItem('armony:nowtab', b.dataset.tab); vNow(); });
   $('#nowStar').onclick = () => toggleStar(currentTrack()); paintStar();
+  $('#nowVizBtn')?.addEventListener('click', () => Viz.toggle());
+  $('#nowVizM')?.addEventListener('click', () => Viz.toggle());
+  $('#nowPipBtn')?.addEventListener('click', () => MiniPip.open());
   Marquee.all(view);
   Turntable.set($('#bigdisc .rec'), isPlaying(), true);  // il disco grande nasce già alla velocità del piccolo
   const pane = $('#nowPane');
@@ -3161,14 +3250,13 @@ async function vNow() {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const buf = Engine.analyser ? new Uint8Array(Engine.analyser.frequencyBinCount) : null;
   let lastLine = -1;
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   const loop = () => {
     if (!document.contains(canvas)) return;
     c2.clearRect(0, 0, 640, 640);
     const here = buf && !Live.remote() && Jam.mode !== 'broadcast' && !Engine.el.paused;
     if (P.visualizer && !reduce && isPlaying() && (here || Live.remote() || broadcastGuest() || !buf)) {
       if (here) Engine.analyser.getByteFrequencyData(buf);
-      const N = 96; c2.strokeStyle = accent; c2.lineWidth = 4; c2.lineCap = 'round';
+      const N = 96; c2.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ddff47'; c2.lineWidth = 4; c2.lineCap = 'round';
       for (let i = 0; i < N; i++) {
         // senza audio qui: onde dolci sfasate (stessa forma, ampiezza più bassa), legate alla posizione del brano
         const ph = playPos() * 2.2, v = here ? buf[Math.floor(Math.pow(i / N, 1.6) * buf.length * .75)] / 255
@@ -3263,6 +3351,7 @@ function paintTheme() {
   b.title = `Tema: ${name.toLowerCase()}. Tocca per ${THEMES[next][0].toLowerCase()}`; b.setAttribute('aria-label', b.title);
 }
 function applyTheme() {
+  if (typeof Temi !== 'undefined') return Temi.apply();
   if (P.theme === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = P.theme;
   paintTheme();
 }
@@ -4579,12 +4668,12 @@ async function toggleStar(t) {
   try { await api(t.starred ? 'unstar' : 'star', { id: t.id }, srv(t.serverId)); } catch (e) { return toast(e.message); }
   t.starred = !t.starred;
   [...S.queue, ...S.lastList].forEach(x => { if (x && key(x) === key(t)) x.starred = t.starred; });
-  $$(`.song[data-tid="${CSS.escape(t.id)}"] [data-act="star"]`).forEach(b => { b.classList.toggle('on', t.starred); b.innerHTML = ic('heart', t.starred); });
-  paintStar(); toast(t.starred ? 'Aggiunto ai Preferiti.' : 'Tolto dai Preferiti.');
+  $$(`.song[data-tid="${CSS.escape(t.id)}"] [data-act="star"]`).forEach(b => { b.classList.toggle('on', t.starred); b.innerHTML = ic('heart', t.starred); if (t.starred) beat(b); });
+  paintStar(); if (t.starred) $$('#bStar, #bStarM, #nowStar').forEach(b => !b.hidden && beat(b)); toast(t.starred ? 'Aggiunto ai Preferiti.' : 'Tolto dai Preferiti.');
 }
 function paintStar() {
   const t = currentTrack(), on = !!t?.starred;
-  $$('#bStar, #bStarM, #nowStar').forEach(b => { b.hidden = !t || !!t.fed || !srv(t.serverId); b.classList.toggle('on', on); b.innerHTML = ic('heart', on); b.setAttribute('aria-label', on ? 'Togli dai Preferiti' : 'Aggiungi ai Preferiti'); });
+  $$('#bStar, #bStarM, #nowStar').forEach(b => { b.hidden = !t || !!t.fed || !!t.ytm || !srv(t.serverId); b.classList.toggle('on', on); b.innerHTML = ic('heart', on); b.setAttribute('aria-label', on ? 'Togli dai Preferiti' : 'Aggiungi ai Preferiti'); });
 }
 // crediti e dettagli di un brano qualsiasi (quello in riproduzione li ha nella scheda Dettagli)
 async function songInfo(t) {
@@ -4754,9 +4843,8 @@ function vSettings(id = location.hash.split('/')[2]) {
     <label class="check"><input type="checkbox" data-pb="syncQueue" ${P.syncQueue ? 'checked' : ''}><span>Continua su altri dispositivi<small>Salva la coda sul server: apri Armony sul PC e riprendi da dove eri al telefono.</small></span></label>
   </div>`],
 
-  // sul web non c'è: il tema sta nel pulsante in alto a destra, la barra in basso si personalizza tenendola premuta
-  NATIVE ? ['ascolto', 'aspetto', 'Aspetto', 'moon', 'tema chiaro scuro automatico colori barra in basso sezioni navigazione', `<div class="seg">${[['auto', 'Automatico'], ['light', 'Chiaro'], ['dark', 'Scuro']].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}" ${P.theme === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-    <div class="tbset"><span class="grow"><b>Barra in basso</b><small>${tabsOf().map(h => NAV.find(n => n[0] === h)[1]).join(' · ')}</small></span><button class="btn sm" data-act="tabsedit">Personalizza</button></div>`] : null,
+  // Theme Studio disponibile su Desktop, Web e Android
+  ['ascolto', 'aspetto', 'Aspetto', 'moon', 'tema chiaro scuro automatico colori nocturne amoled nord seppia accento copertina angoli carattere densità scala manopola onda barra in basso sezioni navigazione', '<div id="aspettoBox" class="stack"></div>'],
 
   ['ascolto', 'jam', 'Jam', 'jam', 'stun turn 5g internet nat ascoltare insieme', `<div class="panel stack">
     <label class="check"><input type="checkbox" data-pb="stun" ${P.stun ? 'checked' : ''}><span>Permetti Jam via internet (5G)<small>Usa server STUN pubblici per scoprire l'indirizzo esterno. Non passa musica né chiavi da quei server.</small></span></label>
@@ -4770,6 +4858,7 @@ function vSettings(id = location.hash.split('/')[2]) {
 
   // i miei dispositivi qui; quelli degli altri utenti, la regola dei client senza chiave e il registro in Server → Sicurezza
   srv()?.session && Disp.ok(srv()) ? ['tu', 'dispositivi', 'Dispositivi e sicurezza', 'shield', 'dispositivi sicurezza chiave abbina codice revoca approva attesa sessioni', '<div id="devBox"><p class="sub">Caricamento…</p></div>'] : null,
+  typeof Fonti !== 'undefined' && (Fonti.ytmOk() || Fonti.spOk()) ? ['tu', 'connessioni', 'YouTube e Spotify', 'ytm', 'youtube music spotify zip sincronizzazione playlist account cookie oauth streaming fonti', '<div id="connBox" class="stack"></div>'] : null,
 
   ['dev', 'server', 'Server musicali', 'lib', 'navidrome subsonic account accesso password indirizzo rete lan', `<p class="sub">Qualsiasi server compatibile Subsonic: Navidrome, Gonic, Airsonic, Ampache.</p>
   <div>${S.servers.map(s => `<div class="list-item" style="cursor:default">
@@ -4862,7 +4951,9 @@ function vSettings(id = location.hash.split('/')[2]) {
   if (adm) { refreshUpdate(); refreshUsers(); refreshReg(); refreshYt(); refreshTrasf(); refreshSalute(); }
   if (window.ARMONY_APP) { AppUpdate.paint(); NetDns.paint(); }
   Local.paint();
-  $$('[name=theme]').forEach(r => r.onchange = () => { P.theme = r.value; savePrefs(); applyTheme(); });
+  if (typeof Fonti !== 'undefined' && $('#connBox')) Fonti.renderConnections($('#connBox'));
+  if (typeof Temi !== 'undefined') Temi.renderStudio($('#aspettoBox'));
+  else $$('[name=theme]').forEach(r => r.onchange = () => { P.theme = r.value; savePrefs(); applyTheme(); });
   setTab(id); setRO(); setDots();
   // da casa a internet (o il contrario) cambia cosa si può fare sul server: lo si richiede subito
   if (adm && ds?.session) Disp.fresh(ds, true).then(() => { setRO(); setDots(); });
@@ -5951,7 +6042,7 @@ function fillSelectors() {
   const name = srv()?.name || 'Nessun server', q = QUALITIES[P.quality].short;
   $('#ctxBtn').innerHTML = `<span class="grow">${esc(name)}</span><span class="pill">${esc(q)}</span>`;
   $('#ctxBtn').setAttribute('aria-label', `Server e qualità: ${name}, ${q}`);
-  $('#qBadge').textContent = Offline.has(currentTrack()) ? 'Offline' : srv(currentTrack()?.serverId)?.local ? 'Telefono' : QUALITIES[activeQuality()].short + (activeQuality() !== P.quality ? ' (mobile)' : '');
+  $('#qBadge').textContent = currentTrack()?.ytm ? 'YouTube Music' : Offline.has(currentTrack()) ? 'Offline' : srv(currentTrack()?.serverId)?.local ? 'Telefono' : QUALITIES[activeQuality()].short + (activeQuality() !== P.quality ? ' (mobile)' : '');
 }
 function setQuality(q) { P.quality = q; savePrefs(); fillSelectors(); toast(`Qualità: ${QUALITIES[q].label}. Vale dal prossimo brano.`); }
 // server in uso e qualità: dalla riga in fondo alla barra laterale (in alto su telefono)
@@ -5975,6 +6066,10 @@ function ctxDialog() {
     <p class="sh">Server</p>${(Local.p ? [Local.srv, ...S.servers] : S.servers).map(s => `<button class="mi ${s.id === S.active ? 'on' : ''}" data-sid="${s.id}">${ic(s.id === S.active ? 'check' : s.local ? 'phone' : 'lib')}<span class="grow">${esc(s.name)}${s.local ? `<small style="display:block;color:var(--muted);font-weight:500">${Local.on() ? 'senza server: la musica del telefono' : 'spento: toccalo per usare la musica del telefono'}</small>` : ''}</span></button>`).join('')}
     ${S.active === Local.id ? `<button class="mi" data-ctx="dirs">📁<span class="grow">Cartelle del telefono</span></button>` : ''}
     <button class="mi" data-ctx="srv">${ic('plus')}${S.servers.length ? 'Gestisci i server' : 'Aggiungi un server'}</button>
+    ${typeof Fonti !== 'undefined' && (Fonti.ytmOk() || Fonti.spOk()) ? `<p class="sh">Fonti agganciate alla tua utenza</p>
+      ${Fonti.ytmOk() ? `<button class="mi" data-ctx="ytm">${ic('ytm')}<span class="grow">YouTube Music<small style="display:block;color:var(--muted);font-weight:500">Catalogo aperto e streaming diretto</small></span></button>` : ''}
+      ${Fonti.spOk() ? `<button class="mi" data-ctx="fonti">${ic('list')}<span class="grow">Playlist Spotify e YouTube<small style="display:block;color:var(--muted);font-weight:500">Sync archivio ZIP, link e account</small></span></button>` : ''}
+      <button class="mi" data-ctx="conn">${ic('sliders')}<span class="grow">Collega account YouTube / Spotify</span></button>` : ''}
     <p class="sh">Qualità di ascolto</p>${Object.entries(QUALITIES).map(([k, q]) => `<button class="mi ${k === P.quality ? 'on' : ''}" data-q="${k}">${ic(k === P.quality ? 'check' : 'album')}${q.label}</button>`).join('')}`;
   d.querySelectorAll('[data-sid]').forEach(el => el.onclick = () => {
     d.close(); if (S.active === el.dataset.sid) return;
@@ -5982,6 +6077,9 @@ function ctxDialog() {
     S.active = el.dataset.sid; persistServers(); route();
   });
   d.querySelector('[data-ctx="dirs"]')?.addEventListener('click', () => { d.close(); setTimeout(() => Local.cartelle(false), 330); });
+  d.querySelector('[data-ctx="ytm"]')?.addEventListener('click', () => { d.close(); location.hash = '#/ytm'; });
+  d.querySelector('[data-ctx="fonti"]')?.addEventListener('click', () => { d.close(); location.hash = '#/fonti'; });
+  d.querySelector('[data-ctx="conn"]')?.addEventListener('click', () => { d.close(); location.hash = '#/impostazioni/connessioni'; });
   d.querySelectorAll('[data-q]').forEach(el => el.onclick = () => { setQuality(el.dataset.q); d.close(); });
   d.querySelector('[data-ctx="srv"]').onclick = () => { d.close(); if (S.servers.length) location.hash = '#/impostazioni/server'; else serverDialog(); };
   closeOutside(d); d.showModal();
@@ -7264,8 +7362,10 @@ function wirePlayer() {
     else if (k === 'ArrowLeft' && e.shiftKey) ctlPrev();
     else if (k === 'ArrowRight') ctlSeek(playPos() + 10);
     else if (k === 'ArrowLeft') ctlSeek(playPos() - 10);
-    else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); P.volume = Math.max(0, Math.min(1, P.volume + (k === 'ArrowUp' ? .05 : -.05))); $('#vol').value = P.volume * 100; savePrefs(); Engine.applyVolume(); }
-    else if (k === 'm') { P._muted = P._muted ? (P.volume = P._muted, 0) : (P._muted = P.volume || 1, P.volume = 0, P._muted); Engine.applyVolume(); $('#vol').value = P.volume * 100; }
+    else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); P.volume = Math.max(0, Math.min(1, P.volume + (k === 'ArrowUp' ? .05 : -.05))); $('#vol').value = P.volume * 100; savePrefs(); Engine.applyVolume(); if (typeof Temi !== 'undefined') Temi.Knob.paint(P.volume); }
+    else if (k === 'm') { P._muted = P._muted ? (P.volume = P._muted, 0) : (P._muted = P.volume || 1, P.volume = 0, P._muted); Engine.applyVolume(); $('#vol').value = P.volume * 100; if (typeof Temi !== 'undefined') Temi.Knob.paint(P.volume); }
+    else if (k === 'L' && e.shiftKey) { P.karaoke = true; savePrefs(); location.hash = '#/testo'; }
+    else if (k === 'v' && typeof Viz !== 'undefined') Viz.toggle();
     else if (k === 'l') $('#bLyr').click();
     else if (k === 'q') location.hash = '#/coda';
     else if (k === 's') $('#bShuf').click();
@@ -7281,9 +7381,17 @@ function wirePlayer() {
 async function sidePlaylists() {
   const box = $('#sidePl'); if (!box) return;
   let pls = []; try { if (srv()) pls = arr((await api('getPlaylists')).playlists?.playlist); } catch {}
-  const cur = (location.hash.match(/^#\/playlist\/(.+)/) || [])[1];
-  box.innerHTML = pls.length ? `<h3>Le tue playlist</h3>${pls.map(p => `<a href="#/playlist/${encodeURIComponent(p.id)}" data-pl="${esc(p.id)}"${cur && decodeURIComponent(cur) === p.id ? ' class="on"' : ''}>
-    <span class="pic">${p.songCount ? imgTag(p.coverArt, 80) : ic('list')}</span><span class="grow"><b>${esc(p.name)}</b><small>Playlist · ${esc(p.owner || srv()?.user || '')}</small></span></a>`).join('')}` : '';
+  const cur = (location.hash.match(/^#\/playlist\/(.+)/) || [])[1], curId = cur ? decodeURIComponent(cur) : '';
+  const dirs = Array.isArray(P.plDir) ? P.plDir : [], inDir = new Set(dirs.flatMap(d => d.ids || []));
+  const byId = new Map(pls.map(p => [p.id, p]));
+  const row = p => `<a href="#/playlist/${encodeURIComponent(p.id)}" data-pl="${esc(p.id)}" title="${esc(p.name)}"${curId === p.id ? ' class="on"' : ''}>
+    <span class="pic">${p.songCount ? imgTag(p.coverArt, 80) : ic('list')}</span><span class="grow"><b>${esc(p.name)}</b><small>${esc(p.owner || srv()?.user || '')}</small></span><span class="pl-cnt">${p.songCount || 0}</span></a>`;
+  const dirHtml = dirs.map(d => {
+    const items = (d.ids || []).map(id => byId.get(id)).filter(Boolean);
+    return items.length ? `<div class="pldir-h">${ic('list')}<span>${esc(d.name)}</span></div>${items.map(row).join('')}` : '';
+  }).join('');
+  const loose = pls.filter(p => !inDir.has(p.id));
+  box.innerHTML = pls.length ? `<h3>Le tue playlist</h3>${dirHtml}${loose.map(row).join('')}` : '';
 }
 async function boot() {
   paintNav();
@@ -7294,10 +7402,12 @@ async function boot() {
   $('#hSearch').onclick = e => { if (location.hash.startsWith('#/cerca')) { e.preventDefault(); $('#q')?.focus(); } else searchFocus = true; };
   Wave.init();
   Engine.init(); wirePlayer();
+  if (typeof Temi !== 'undefined') { Temi.apply(); Temi.wireChrome(); }
   await Offline.init(); await Local.init(); PhoneDl.init(); ACache.init();
   try { const q = await DB.get('stato', 'queue'); if (q?.queue && q.at > store.get('queueAt', 0)) { S.queue = q.queue; S.index = q.index; } } catch {}
   if (srv()?.session && Disp.ok(srv()) && Disp.stale(srv())) await Promise.race([Disp.fresh(srv(), true), sleep(4000)]);
   fillSelectors(); updateNowPlaying(); paintTime();
+  if (typeof Temi !== 'undefined' && S.queue[S.index]) Temi.onTrack(S.queue[S.index]);
   const t = S.queue[S.index];
   if (t && (srv(t.serverId) || Offline.has(t))) await Engine.load(t, Engine.cur, { autoplay: false, startAt: store.get('pos', 0), lazy: true });
   addEventListener('hashchange', route);
@@ -7331,5 +7441,6 @@ async function boot() {
   $('#livePill').onclick = () => Live.sheet();
   syncSessions().then(async () => { Live.connect(); Disp.dot(); if (srv()?.pending || srv()?.revoked) route(); notifyUpdate(); Local.auto(); await PrefSync.pull(); await HistSync.run(); OffPin.soon(20000); HistSync.repair(); Scrob.flush(); Notif.load(); Amici.load();
     window.Capacitor?.Plugins?.ArmonyFiles?.pending?.().then(r => { if (r?.link) location.hash = r.link; }).catch(() => {});
-    if (/^#\/(impostazioni|scarica|statistiche|album-dz|artista-dz|rete|radio)/.test(location.hash)) route(); });
+    if (typeof Fonti !== 'undefined') await Fonti.handleOAuthReturn();
+    if (/^#\/(impostazioni|scarica|statistiche|album-dz|artista-dz|rete|radio|ytm|fonti)/.test(location.hash)) route(); });
 }
