@@ -18,7 +18,7 @@ Il manuale completo, in italiano semplice, è [`LEGGIMI.md`](LEGGIMI.md).
 - Testi sincronizzati come Spotify (anche parola-per-parola e duetti, traslitterazione offline, Tap-to-Sync, Share Card e ricerca da una frase), visualizzatore a 4 modalità a tutto schermo (PC e telefono), mini-player Picture-in-Picture, **Theme Studio** con 10 temi curati, radio da un brano o da un artista, mix pronti e **mix del giorno** sui tuoi artisti preferiti.
 - **Cache dei brani** come Spotify: i prossimi della coda arrivano prima che servano e partono subito, anche senza rete. L'app si apre all'istante anche in 5G.
 - Sul telefono si usa come Spotify: mini lettore da scorrere, lettore a tutto schermo, menu del profilo, tieni premuto per il menu di un brano, coda con «Prossimi in coda» e brani simili quando finisce.
-- Menu, ordinamenti e «Cerca qui» come su Spotify in ogni playlist e album; sul computer, **tasto destro** su brani, album, artisti e playlist per tutte le azioni.
+- Menu, ordinamenti, **Command Palette (`Ctrl+K`)** con oltre 40 scorciatoie riconfigurabili, **Multi-Coda nominata** (fino a 10 code) con drag-and-drop, **Anteprima 20s**, **Sessione privata**, **Pausa 30 giorni**, **Blocklist** e **filtro musica AI**; sul computer, **tasto destro** su brani, album, artisti e playlist per tutte le azioni.
 
 **Più dispositivi, una sola musica**
 - Avvii sul telefono e il PC diventa il telecomando, o viceversa; "Dove suona" sposta la musica da un dispositivo all'altro dallo stesso punto. Se un'app si chiude male, si riaggancia da sola.

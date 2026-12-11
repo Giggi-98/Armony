@@ -509,38 +509,37 @@ const NAV = [
   ['preferiti', 'Preferiti', 'heart'], ['jam', 'Jam', 'jam'], ['radio', 'Radio', 'radio'], ['amici', 'Amici', 'friends'], ['rete', 'Rete', 'globe'], ['offline', 'Offline', 'offline'], ['video', 'Video', 'film'],
   ['statistiche', 'Statistiche', 'stats'], ['scarica', 'Scarica', 'down'], ['impostazioni', 'Impostazioni', 'gear']
 ];
-// menu laterale del computer: Home, Cerca e Impostazioni fisse, il resto in gruppi che si aprono al clic (si ricordano
-// su questo dispositivo, e quello della pagina aperta si apre da sé). Il telefono usa la barra in basso (NAV, TABS_DEF)
-const NAV_GROUPS = [
-  [null, ['home', 'cerca']],
-  ['musica', 'La mia musica', 'lib', ['libreria', 'preferiti', 'offline', 'video']],
-  ['vicinato', 'Vicinato', 'friends', ['jam', 'amici', 'radio']],
-  ['rete', 'Rete', 'globe', ['rete', 'federazione']],
-  ['attivita', 'Attività', 'stats', ['statistiche', 'scarica']],
-  [null, ['impostazioni']]
-];
-// le voci che non sono sezioni: la Federazione è una scheda delle impostazioni (solo amministratori); la Rete nel gruppo è la mappa
+// Sidebar desktop calibrata su ShadeTube (Shell.cpp):
+// - in alto sempre a vista: Home, Cerca, Libreria (nessun cassetto da aprire per arrivarci)
+// - un solo gruppo apribile «Altro» con tutte le sezioni secondarie (la pagina attiva resta visibile anche da chiuso)
+// - «Impostazioni» fissata in fondo alla sidebar (.side-foot), fuori dallo scroll
+// Il telefono continua a usare la barra in basso personalizzabile (NAV, TABS_DEF).
+const NAV_MAIN = ['home', 'cerca', 'libreria'];
+const NAV_MORE = ['radio', 'video', 'offline', 'jam', 'amici', 'rete', 'statistiche', 'scarica', 'federazione'];
 const NAV_EXTRA = { federazione: ['Federazione', 'globe', '#/federazione'] };
 const navKey = r => r;
-function paintNav() {
+function paintNav(activeR) {
   const ok = h => h === 'federazione' ? !!access().admin && netOk() : (h !== 'rete' || can('rete')) && (h !== 'video' || (S.dl.url && can('download')));
   const item = (h, sub) => { const [l, i, href] = NAV_EXTRA[h] || [...NAV.find(n => n[0] === h).slice(1), '#/' + h];
-    return `<a href="${href}" data-r="${h}"${sub ? ' class="nitem"' : ''}>${ic(h === 'rete' && sub ? 'grid' : i)}<span class="lbl">${h === 'rete' && sub ? 'Mappa' : l}</span></a>`; };
-  const html = NAV_GROUPS.map(([g, l, i, hs]) => {
-    const vis = (hs || l).filter(ok); if (!vis.length) return '';
-    if (!g) return vis.map(h => item(h)).join('');
-    const open = !!store.get('navOpen', {})[g];
-    return `<button class="ngrp" type="button" data-g="${g}" aria-expanded="${open}" aria-controls="ng-${g}">${ic(i)}<span class="lbl">${l}</span>${ic('chevr')}</button>
-      <div class="nsub${open ? ' open' : ''}" id="ng-${g}"><div>${vis.map(h => item(h, true)).join('')}</div></div>`;
-  }).join('');
+    return `<a href="${href}" data-r="${h}" title="${esc(l)}"${sub ? ' class="nitem"' : ''}>${ic(i)}<span class="lbl">${l}</span></a>`; };
+  const mainVis = NAV_MAIN.filter(ok);
+  const moreVis = NAV_MORE.filter(ok);
+  const open = !!store.get('navMore', false);
+  const cur = activeR || (location.hash.replace(/^#\/?/, '').split('/')[0] || 'home');
+  const pinned = !open && moreVis.includes(cur) ? cur : '';
+  const html = mainVis.map(h => item(h)).join('')
+    + (pinned ? item(pinned) : '')
+    + (moreVis.length ? `<button class="ngrp" type="button" data-g="altro" aria-expanded="${open}" aria-controls="ng-altro" title="Altro"><span class="lbl">Altro</span>${ic('chev')}</button>
+      <div class="nsub${open ? ' open' : ''}" id="ng-altro"><div>${moreVis.map(h => item(h, true)).join('')}</div></div>` : '');
   if ($('#nav').dataset.k === html) return;
   $('#nav').dataset.k = html; $('#nav').innerHTML = html;
 }
 function navToggle(g, open) {
-  const b = $(`#nav .ngrp[data-g="${g}"]`); if (!b) return;
-  open ??= b.getAttribute('aria-expanded') !== 'true';
-  b.setAttribute('aria-expanded', open); b.nextElementSibling.classList.toggle('open', open);
-  store.set('navOpen', { ...store.get('navOpen', {}), [g]: open });
+  const cur = !!store.get('navMore', false);
+  open = open === undefined ? !cur : !!open;
+  store.set('navMore', open);
+  paintNav();
+  markNav(Scene.r || 'home');
 }
 const view = $('#view');
 const ROUTE_PARENT = { playlist: 'libreria', collab: 'libreria', mix: 'home', album: 'libreria', artista: 'libreria', 'album-dz': 'libreria', 'artista-dz': 'libreria', genere: 'libreria', decennio: 'libreria', ytm: 'cerca', fonti: 'libreria' };
@@ -552,11 +551,10 @@ const inMore = h => h === 'tasti' || (NAV.some(n => n[0] === h) && !tabsOf().inc
 let viewTimers = [];
 const viewInterval = (fn, ms) => viewTimers.push(setInterval(fn, ms));
 function markNav(r) {
-  paintNav(); r = navKey(r);
-  $$('#nav a, #tabs a').forEach(a => { const on = a.dataset.r === r || ROUTE_PARENT[r] === a.dataset.r; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
+  r = navKey(r); paintNav(r);
+  $$('#nav a, #tabs a, #sideSet').forEach(a => { const on = a.dataset.r === r || ROUTE_PARENT[r] === a.dataset.r; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
   $('#tabMore')?.classList.toggle('on', inMore(ROUTE_PARENT[r] || r));
-  const g = $('#nav a.on.nitem')?.closest('.nsub')?.previousElementSibling;  // il gruppo della pagina aperta si apre
-  if (g && g.getAttribute('aria-expanded') !== 'true') navToggle(g.dataset.g, true);
+  $$('#sidePl a.pl-liked').forEach(a => a.classList.toggle('on', r === 'preferiti'));
 }
 async function route() {
   viewTimers.forEach(clearInterval); viewTimers = [];
@@ -1947,6 +1945,7 @@ function vQueue() {
   let i = S.index + 1; if (S.queue[i]?._q) { head(i, 'Prossimi in coda'); while (S.queue[i]?._q) i++; }
   if (S.queue[i]) head(i, S.ctx?.name ? `Prossimi da: ${esc(S.ctx.name)}` : 'Prossimi');
   $('.song.now')?.scrollIntoView?.({ block: 'center' });
+  if (typeof Queues !== 'undefined') Queues.enhanceQueueView();
 }
 // la coda come Spotify, dal lettore a tutto schermo del telefono: il brano in corso, i prossimi (si riordinano con la
 // maniglia, un tocco li suona) e in fondo equalizzatore, casuale, ripeti e timer. Da telecomando: la coda dell'altro
@@ -2202,6 +2201,7 @@ const ACache = {
 const Stats = {
   async add(t) {
     if (t?.web) return;  // una diretta non è un ascolto da contare
+    if (typeof Filtri !== 'undefined' && Filtri.isPrivate()) return;
     t = Local.orig(t);
     const ts = Date.now();
     try { await DB.put('history', { ts, hid: `${S.device}:${ts}`, synced: false, key: key(t), id: t.id, serverId: t.serverId, title: t.title, artist: t.artist, artistId: t.artistId, album: t.album, albumId: t.albumId, coverArt: t.coverArt, duration: t.duration || 0, genre: t.genre || '' }); } catch {}
@@ -2734,7 +2734,7 @@ async function playIndex(i, o = {}) {
 function trackChanged(t) {
   updateNowPlaying();
   $$('.song').forEach(el => { const x = S.lastList[+el.dataset.i]; el.classList.toggle('now', !!x && !!t && key(x) === key(t)); });
-  if (t && srv(t.serverId) && !t.fed && !t.web && Jam.role !== 'guest') api('scrobble', { id: t.id, submission: false }, srv(t.serverId)).catch(() => {});
+  if (t && srv(t.serverId) && !t.fed && !t.web && Jam.role !== 'guest' && !(typeof Filtri !== 'undefined' && Filtri.isPrivate())) api('scrobble', { id: t.id, submission: false }, srv(t.serverId)).catch(() => {});
   QSync.schedule(); emit('track', t); ACache.ahead();
   if (location.hash.startsWith('#/ora')) vNow();
   else if (location.hash.startsWith('#/testo')) vLyrics();
@@ -2753,14 +2753,24 @@ function ctlNext(auto) {
   if (Jam.role === 'guest') return Jam.guestControl('next');
   if (Radio.st) return auto ? undefined : radioNo();
   if (Live.remote()) return auto ? undefined : Live.cmd('next');
-  const n = S.index < S.queue.length - 1 ? S.index + 1 : (S.repeat === 'all' ? 0 : null);
+  const skip = t => typeof Filtri !== 'undefined' && Filtri.shouldSkip(t);
+  let n = null;
+  for (let step = 1; step <= S.queue.length; step++) {
+    let idx = S.index + step;
+    if (idx >= S.queue.length) { if (S.repeat === 'all') idx %= S.queue.length; else break; }
+    if (!skip(S.queue[idx])) { n = idx; break; }
+  }
   if (n != null) playIndex(n); else if (auto) Engine.el.pause(); else if (P.autoplay !== false) autoContinue(currentTrack());
 }
 function ctlPrev() {
   if (Jam.role === 'guest') return Jam.guestControl('prev');
   if (Radio.st) return radioNo();
   if (Live.remote()) return Live.cmd('prev');
-  if (Engine.time() > 4 || S.index <= 0) ctlSeek(0); else playIndex(S.index - 1);
+  if (Engine.time() > 4 || S.index <= 0) return ctlSeek(0);
+  const skip = t => typeof Filtri !== 'undefined' && Filtri.shouldSkip(t);
+  let idx = S.index - 1;
+  while (idx > 0 && skip(S.queue[idx])) idx--;
+  playIndex(idx);
 }
 function ctlSeek(sec) {
   if (Jam.role === 'guest') return Jam.guestControl('seek', sec);
@@ -4460,7 +4470,7 @@ async function autoContinue(t) {
   let l = [];
   try { l = await similar(t); } catch {}
   const have = new Set(S.queue.map(key));
-  l = l.filter(x => !have.has(key(x))).slice(0, 25).map(x => ({ ...x, _s: 1 }));
+  l = l.filter(x => !have.has(key(x)) && !(typeof Filtri !== 'undefined' && Filtri.shouldSkip(x))).slice(0, 25).map(x => ({ ...x, _s: 1 }));
   if (!l.length || !sameTrack(currentTrack(), t)) { paintButtons(); emit('pause'); return; }
   S.queue.push(...l); persistQueue(); emit('queue');
   toast('La coda è finita: continuo con brani simili.');
@@ -4640,6 +4650,16 @@ function songMenu(t, ctx = {}) {
       : ['offline', 'Salva per l\'offline', () => Offline.save([t])],
     phoneT ? null : ['down', 'Scarica il file originale', () => downloadOriginal(t)],
     ['lyrics', 'Testo', () => { if (key(currentTrack() || {}) !== key(t)) return toast('Il testo si apre per il brano in riproduzione.'); location.hash = '#/testo'; }],
+    typeof Palette !== 'undefined' ? ['headphones', 'Anteprima (20s)', () => Palette.Preview.start(t)] : null,
+    typeof Filtri !== 'undefined' ? (Filtri.isSnoozed(t)
+      ? ['clock', 'Riprendi dalla pausa', () => { Filtri.unsnooze(t); toast('Brano rimesso in rotazione.'); }]
+      : ['clock', 'Metti in pausa 30 giorni', () => Filtri.snooze(t)]) : null,
+    typeof Filtri !== 'undefined' ? (Filtri.isBlockedTrack(t)
+      ? ['shield', 'Sblocca brano', () => { Filtri.unblockTrack(t); toast('Brano sbloccato.'); }]
+      : ['shield', 'Blocca brano', () => Filtri.blockTrack(t)]) : null,
+    typeof Filtri !== 'undefined' && t.artist ? (Filtri.isBlockedArtist(t)
+      ? ['shield', `Sblocca artista (${t.artist})`, () => { Filtri.unblockArtist(t.artist); toast('Artista sbloccato.'); }]
+      : ['shield', `Blocca artista (${t.artist})`, () => Filtri.blockArtist(t.artist, t.artistId || '')]) : null,
     ctx.pl != null && can('playlist') ? ['trash', 'Togli dalla playlist', async () => {
       // per id sul server (capacità "pltogli"): la posizione vista qui può essere cambiata nel frattempo
       const s = srv(t.serverId), pid = view.dataset.pl;
@@ -4786,10 +4806,22 @@ document.addEventListener('contextmenu', e => {
 I.disk = '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>';
 I.archive = '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/>';
 I.user = '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>';
-// gruppi dell'elenco: [area, titolo, icona]. Le aree «srv» e «sis» (e Casse Bluetooth) sono impostazioni del server:
-// da internet senza chiave si leggono e basta (setRO)
-const SET_AREAS = [['tu', 'Tu', 'user'], ['ascolto', 'Ascolto', 'headphones'], ['casa', 'Casa e chat', 'home'], ['dev', 'Questo dispositivo', 'phone'],
-  ['srv', 'Server', 'friends'], ['sis', 'Sistema', 'pulse']];
+// Schede delle Impostazioni calibrate su ShadeTube (SettingsPage.cpp + SettingsCards.cpp):
+// una colonna ordinata di schede comprimibili con icona, titolo, riepilogo, ricerca live e «Apri tutto».
+// I vecchi deep-link (#/impostazioni/aggiornamenti, /connessioni, /dispositivi, /utenti…) aprono la scheda giusta
+// e scorrono direttamente alla sotto-sezione. L'area Server (e Casse Bluetooth) resta in sola lettura da internet senza chiave.
+const SET_CARDS = [
+  ['catalogo', 'Catalogo e fonti', 'ytm', 'YouTube Music, sincronizzazione Spotify e server musicali', ['connessioni', 'server']],
+  ['ascolto', 'Riproduzione e audio', 'headphones', 'Qualità audio, cache, dissolvenza, normalizzazione, equalizzatore', ['ascolto']],
+  ['testi', 'Testi e sincronizzazione', 'lyrics', 'LRCLIB, testi sincronizzati e coda condivisa fra dispositivi', ['testi']],
+  ['aspetto', 'Aspetto', 'moon', 'Theme Studio, 10 temi curati, colore dinamico, densità e barra', ['aspetto']],
+  ['tastiera', 'Scorciatoie da tastiera', 'sliders', 'Command Palette (Ctrl+K) e 40+ scorciatoie riconfigurabili', ['tastiera']],
+  ['filtri', 'Filtri contenuti e privacy', 'shield', 'Sessione privata, Explicit, musica AI, pausa 30 giorni e bloccati', ['filtri']],
+  ['casa', 'Casa, TV, casse e chat', 'wifi', 'TV DLNA/Chromecast, Snapcast, Bluetooth, Sveglia, Home Assistant, API, Bot', ['retecasa', 'tuttacasa', 'bluetooth', 'sveglia', 'homeassistant', 'chiaviapi', 'bot']],
+  ['profilo', 'Profilo, notifiche e dispositivi', 'user', 'Profilo, avatar, notifiche, dispositivi abbinati e Jam', ['profilo', 'notifiche', 'dispositivi', 'jam']],
+  ['dispositivo', 'Questo dispositivo e spazio', 'disk', 'Spazio usato, musica del telefono, App Android, backup e ripristino', ['spazio', 'telefono', 'app', 'backup']],
+  ['server', 'Server e amministrazione', 'pulse', 'Aggiornamenti, utenti, sicurezza, salute libreria, YouTube, stato e log', ['aggiornamenti', 'utenti', 'sicurezza', 'indirizzo', 'youtube', 'salute', 'trasferimento', 'stato', 'disco', 'registro']]
+];
 const SET_SRV = new Set(['srv', 'sis']), SET_SRV_K = new Set(['bluetooth']);
 const setSrv = (a, k) => SET_SRV.has(a) || SET_SRV_K.has(k);
 function vSettings(id = location.hash.split('/')[2]) {
@@ -4820,7 +4852,7 @@ function vSettings(id = location.hash.split('/')[2]) {
   srv()?.me?.caps?.includes('homeassistant') && srv()?.session ? ['casa', 'homeassistant', 'Home Assistant', 'home', 'home assistant domotica automazioni casa yaml', '<div id="haBox"><p class="sub">Caricamento…</p></div>'] : null,
   srv()?.me?.caps?.includes('chiaviapi') && srv()?.session ? ['casa', 'chiaviapi', 'Chiavi API', 'lock', 'chiavi api homelab token gettone script plancia monitoraggio curl integrazione', '<div id="akBox"><p class="sub">Caricamento…</p></div>'] : null,
   srv()?.me?.caps?.includes('bot') ? ['casa', 'bot', 'Bot Telegram e Discord', 'send', 'bot telegram discord chat comandi notifiche collega', '<div id="botBox"><p class="sub">Caricamento…</p></div>'] : null,
-  ['ascolto', 'ascolto', 'Ascolto', 'headphones', 'audio qualità bitrate equalizzatore eq dissolvenza crossfade velocità volume notte replaygain normalizzazione visualizzatore iphone', `<div class="panel stack">
+  ['ascolto', 'ascolto', 'Riproduzione e audio', 'headphones', 'audio qualità bitrate equalizzatore eq dissolvenza crossfade velocità volume notte replaygain normalizzazione visualizzatore iphone', `<div class="panel stack">
     <div class="grid2">
       <label class="f">Qualità<select data-p="quality">${opt(qOpts, P.quality)}</select></label>
       <label class="f">Qualità con rete mobile<select data-p="qualityMobile">${opt({ same: 'Uguale', ...qOpts }, P.qualityMobile)}</select></label>
@@ -4843,8 +4875,11 @@ function vSettings(id = location.hash.split('/')[2]) {
     <label class="check"><input type="checkbox" data-pb="syncQueue" ${P.syncQueue ? 'checked' : ''}><span>Continua su altri dispositivi<small>Salva la coda sul server: apri Armony sul PC e riprendi da dove eri al telefono.</small></span></label>
   </div>`],
 
-  // Theme Studio disponibile su Desktop, Web e Android
   ['ascolto', 'aspetto', 'Aspetto', 'moon', 'tema chiaro scuro automatico colori nocturne amoled nord seppia accento copertina angoli carattere densità scala manopola onda barra in basso sezioni navigazione', '<div id="aspettoBox" class="stack"></div>'],
+
+  ['ascolto', 'tastiera', 'Scorciatoie da tastiera', 'sliders', 'scorciatoie tastiera tasti command palette ctrl+k rebind personalizza', '<div id="keysBox" class="stack"><p class="sub">Caricamento…</p></div>'],
+
+  ['ascolto', 'filtri', 'Filtri contenuti e privacy', 'shield', 'filtri sessione privata snooze pausa 30 giorni blocklist bloccati explicit espliciti ai musica intelligenza artificiale', '<div id="filtriBox" class="stack"><p class="sub">Caricamento…</p></div>'],
 
   ['ascolto', 'jam', 'Jam', 'jam', 'stun turn 5g internet nat ascoltare insieme', `<div class="panel stack">
     <label class="check"><input type="checkbox" data-pb="stun" ${P.stun ? 'checked' : ''}><span>Permetti Jam via internet (5G)<small>Usa server STUN pubblici per scoprire l'indirizzo esterno. Non passa musica né chiavi da quei server.</small></span></label>
@@ -4856,9 +4891,8 @@ function vSettings(id = location.hash.split('/')[2]) {
     </div>
   </div>`],
 
-  // i miei dispositivi qui; quelli degli altri utenti, la regola dei client senza chiave e il registro in Server → Sicurezza
   srv()?.session && Disp.ok(srv()) ? ['tu', 'dispositivi', 'Dispositivi e sicurezza', 'shield', 'dispositivi sicurezza chiave abbina codice revoca approva attesa sessioni', '<div id="devBox"><p class="sub">Caricamento…</p></div>'] : null,
-  typeof Fonti !== 'undefined' && (Fonti.ytmOk() || Fonti.spOk()) ? ['tu', 'connessioni', 'YouTube e Spotify', 'ytm', 'youtube music spotify zip sincronizzazione playlist account cookie oauth streaming fonti', '<div id="connBox" class="stack"></div>'] : null,
+  typeof Fonti !== 'undefined' && (Fonti.ytmOk() || Fonti.spOk()) ? ['tu', 'connessioni', 'YouTube Music e Spotify', 'ytm', 'youtube music spotify zip sincronizzazione playlist account cookie oauth streaming fonti', '<div id="connBox" class="stack"></div>'] : null,
 
   ['dev', 'server', 'Server musicali', 'lib', 'navidrome subsonic account accesso password indirizzo rete lan', `<p class="sub">Qualsiasi server compatibile Subsonic: Navidrome, Gonic, Airsonic, Ampache.</p>
   <div>${S.servers.map(s => `<div class="list-item" style="cursor:default">
@@ -4878,41 +4912,86 @@ function vSettings(id = location.hash.split('/')[2]) {
 
   ['dev', 'backup', 'Backup e trasferimento', 'archive', 'esporta importa file amico scorciatoie tastiera ripristina reset cancella vergine', `<p class="sub">Sposta tutto su un altro telefono, o passa la configurazione a un amico in dieci secondi.</p>
   <div class="row"><button class="btn" data-act="exportset">Esporta impostazioni</button><button class="btn" data-act="importset">Importa impostazioni</button><a class="btn" href="#/tasti">Scorciatoie da tastiera</a></div>
-  <div class="row" style="margin-top:var(--s5);padding-top:var(--s4);border-top:1px solid var(--line)"><span class="grow" style="min-width:200px"><b>Ripristina ${NATIVE ? 'l\'app' : 'questo browser'}</b><br><small style="color:var(--muted)">Toglie server, chiavi, brani offline e preferenze da questo dispositivo, come appena installata${NATIVE ? '' : ''}.</small></span><button class="btn danger" data-act="resetapp">Ripristina</button></div>`],
+  <div class="row" style="margin-top:var(--s5);padding-top:var(--s4);border-top:1px solid var(--line)"><span class="grow" style="min-width:200px"><b>Ripristina ${NATIVE ? 'l\'app' : 'questo browser'}</b><br><small style="color:var(--muted)">Toglie server, chiavi, brani offline e preferenze da questo dispositivo, come appena installata.</small></span><button class="btn danger" data-act="resetapp">Ripristina</button></div>`],
 
   // ---------------- area Server: solo amministratori
+  adm ? ['sis', 'aggiornamenti', 'Aggiornamenti', 'repeat', 'versione github aggiorna', '<div class="panel" id="updBox"><p class="sub">Controllo…</p></div>'] : null,
   adm && ds?.session ? ['srv', 'utenti', 'Utenti e registrazione', 'friends', 'utenti permessi caricamento download disconnetti amministratore registrazione inviti nuovo utente account playlist benvenuto qr', '<p class="sub">Gli utenti del server. Tocca un nome per scegliere cosa può fare; l\'amministratore può sempre tutto. «Nuovo utente» crea un account e ti dà un link e un QR: al primo ingresso l\'amico sceglie la sua password.</p><div id="usrBox"><p class="sub">Caricamento…</p></div><h3 style="margin-top:var(--s5)">Registrazione</h3><div id="regBox"><p class="sub">Caricamento…</p></div>'] : null,
   adm && srv()?.session && Disp.ok(srv()) ? ['srv', 'sicurezza', 'Sicurezza', 'lock', 'dispositivi sicurezza chiave approva attesa revoca client senza chiave registro accessi eventi', '<div id="secBox"><p class="sub">Caricamento…</p></div>'] : null,
   adm && caps.includes('indirizzo') ? ['srv', 'indirizzo', 'Indirizzo pubblico', 'globe', 'indirizzo pubblico tailscale dominio link qr', `<div class="panel stack">
     <label class="f">Indirizzo pubblico di questo server<input type="url" id="pubUrl" value="${esc(ds.me.public || '')}" placeholder="https://armony.nome-rete.ts.net" ${ds.me.public_fisso ? 'disabled' : ''}></label>
     <p class="small" style="color:var(--muted);margin:0">Quello con cui gli altri raggiungono Armony (Tailscale, dominio). Vale per tutti i dispositivi: link condivisi, inviti agli amici, QR dell'app e server collegati lo usano al posto dell'indirizzo di casa.</p>
     ${ds.me.public_fisso ? '<p class="small" style="margin:0">Deciso da <b>ARMONY_DOMAIN</b> nel file <code>.env</code> del server (HTTPS con Caddy): si cambia lì, e i server collegati lo sanno da soli.</p>' : '<div class="row"><button class="btn" id="pubSave">Salva</button></div>'}</div>`] : null,
-  adm && caps.includes('youtube') ? ['sis', 'youtube', 'YouTube', 'film', 'download cookie robot bot bloccato account prova yt-dlp', '<div class="panel stack" id="ytBox"><p class="sub">Controllo…</p></div>'] : null,
+  adm && caps.includes('youtube') ? ['sis', 'youtube', 'YouTube (yt-dlp)', 'film', 'download cookie robot bot bloccato account prova yt-dlp', '<div class="panel stack" id="ytBox"><p class="sub">Controllo…</p></div>'] : null,
   adm && dlSrv()?.me?.caps?.includes('salute') ? ['sis', 'salute', 'Salute della libreria', 'check', 'salute libreria doppioni copertine tag generi album spezzati testi lrclib pulizia', '<div id="saluteBox"><p class="sub">Controllo la libreria…</p></div>'] : null,
   adm && dlSrv()?.me?.caps?.includes('trasferimento') ? ['srv', 'trasferimento', 'Trasferimento', 'send', 'trasferimento trasloco sposta server nuovo casa migrazione identità', '<div id="trBox"><p class="sub">Caricamento…</p></div>'] : null,
   adm && caps.includes('bluetooth') ? ['casa', 'bluetooth', 'Casse Bluetooth', 'speaker', 'bluetooth casse alexa echo abbina collega dove suona', '<div id="btBox"><p class="sub">Caricamento…</p></div>'] : null,
-  adm ? ['sis', 'aggiornamenti', 'Aggiornamenti', 'repeat', 'versione github aggiorna', '<div class="panel" id="updBox"><p class="sub">Controllo…</p></div>'] : null,
-  // stato del server (diagnosi.js) con dentro lo spazio del disco; sui server che non lo conoscono, solo lo spazio
   adm && ds?.session && caps.includes('diagnosi') ? ['sis', 'stato', 'Stato del server', 'pulse', 'cpu processore memoria ram carico rete thread ascolti flussi dispositivi risorse monitor disco spazio occupato libero', '<div id="statoBox"><p class="sub">Misuro…</p></div><h3>Spazio</h3><div class="panel stack" id="spazioSrvBox"><p class="sub">Calcolo…</p></div>']
     : adm && srv()?.session && caps.includes('spazio') ? ['sis', 'disco', 'Spazio del server', 'disk', 'memoria disco spazio occupato libero gb musica video', '<div class="panel stack" id="spazioSrvBox"><p class="sub">Calcolo…</p></div>'] : null,
   adm && ds?.session && caps.includes('diagnosi') ? ['sis', 'registro', 'Registro eventi', 'bug', 'log errori debug problemi eventi ambiguità guasti', '<div id="logBox"><p class="sub">Caricamento…</p></div>'] : null
   ].filter(Boolean);
+
+  const byId = new Map(T.map(t => [t[1], t]));
   const ro = `<p class="ro-note" hidden>${ic('lock')}<span>Sola lettura. Da internet le impostazioni del server si cambiano solo da un dispositivo con chiave (l'app, o Armony aperta con HTTPS) oppure da casa o da Tailscale.</span></p>`;
-  view.innerHTML = `<div class="setp"><h1>Impostazioni</h1><p class="sub">Tutto resta su questo dispositivo, salvo ciò che sta sui server.</p>
-  <label class="setsearch">${ic('search')}<input type="search" id="setQ" placeholder="Cerca nelle impostazioni" aria-label="Cerca nelle impostazioni" autocomplete="off"></label>
-  <div id="setNone" class="empty" hidden></div>
-  <div class="set"><div class="setnav" role="navigation" aria-label="Gruppi di impostazioni">${SET_AREAS.map(([a, l, gi]) => T.some(t => t[0] === a) ? `<div class="setgrp" data-g="${a}"><button type="button" class="setnav-h" aria-expanded="false"><i class="setic">${ic(gi)}</i><span>${l}${a === 'srv' && ds?.name ? ` <small>${esc(ds.name)}</small>` : ''}</span><i class="dot" data-gdot="${a}" hidden></i><small class="setn">${T.filter(t => t[0] === a).length}</small>${ic('chev')}</button><div class="setgrp-l">
-    ${T.filter(t => t[0] === a).map(([, k, title, icon]) => `<a href="#/impostazioni/${k}" data-t="${k}"><i class="setic">${ic(icon)}</i><span>${title}</span><i class="dot" data-dot="${k}" aria-label="da vedere" hidden></i>${ic('chevr')}</a>`).join('')}</div></div>` : '').join('')}</div>
-  <div class="setbody">${T.map(([a, k, title, , keys, body]) => `<section class="stab" data-t="${k}" data-k="${esc(keys)}" aria-label="${esc(title)}">
-    <header class="stab-h"><button class="icon-btn stab-back" aria-label="Torna alle impostazioni">${ic('chevl')}</button><h2><small class="stab-area">${SET_AREAS.find(x => x[0] === a)?.[1] || ''}</small>${title}</h2></header>
-    ${setSrv(a, k) ? `${ro}<fieldset class="sbody srvfs">${body}</fieldset>` : `<div class="sbody">${body}</div>`}</section>`).join('')}</div></div>
-  <p class="small" style="color:var(--muted);margin-top:24px">Armony, dispositivo ${esc(S.device)}.</p></div>`;
-  $('#setQ').oninput = e => settingsFilter(e.target.value);
-  view.querySelectorAll('.setgrp > .setnav-h').forEach(b => b.onclick = () => {
-    const g = b.parentElement, on = !g.classList.contains('aperto'), aperti = new Set(store.get('setAperti') || []);
-    on ? aperti.add(g.dataset.g) : aperti.delete(g.dataset.g); store.set('setAperti', [...aperti]); setGrp(g, on);
+  const cardsHtml = SET_CARDS.map(([cid, title, icon, summary, kids]) => {
+    const subs = kids.map(k => byId.get(k)).filter(Boolean);
+    if (!subs.length) return '';
+    const allKeys = subs.map(s => `${s[2]} ${s[4]}`).join(' ');
+    const subHtml = subs.map(([a, k, stitle, , keys, body]) => {
+      const inner = setSrv(a, k) ? `${ro}<fieldset class="sbody srvfs">${body}</fieldset>` : `<div class="sbody">${body}</div>`;
+      return `<section class="stab" id="set-sub-${esc(k)}" data-t="${esc(k)}" data-k="${esc(keys)}" aria-label="${esc(stitle)}">
+        ${subs.length > 1 ? `<h3 class="scard-subh"><span>${esc(stitle)}</span><i class="dot" data-dot="${esc(k)}" aria-label="da vedere" hidden></i></h3>` : `<i class="dot" data-dot="${esc(k)}" aria-label="da vedere" hidden></i>`}
+        ${inner}</section>`;
+    }).join('');
+    return `<article class="scard" data-card="${esc(cid)}" data-k="${esc(title + ' ' + summary + ' ' + allKeys)}">
+      <button type="button" class="scard-h" aria-expanded="false">
+        <span class="scard-ic">${ic(icon)}</span>
+        <span class="scard-tx"><b>${esc(title)}${cid === 'server' && ds?.name ? ` <small class="scard-tag">${esc(ds.name)}</small>` : ''}</b><small>${esc(summary)}</small></span>
+        <i class="dot" data-cdot="${esc(cid)}" hidden></i>
+        <span class="scard-ch">${ic('chev')}</span>
+      </button>
+      <div class="scard-b"><div class="scard-in">${subHtml}</div></div>
+    </article>`;
+  }).join('');
+
+  view.innerHTML = `<div class="setp">
+    <div class="set-head">
+      <div class="set-title"><h1>Impostazioni</h1><p class="sub">Tutto resta su questo dispositivo, salvo ciò che sta sui server.</p></div>
+      <div class="set-tools">
+        <button type="button" class="set-all" id="setAll">Apri tutto</button>
+        <label class="setsearch">${ic('search')}<input type="search" id="setQ" placeholder="Cerca nelle impostazioni" aria-label="Cerca nelle impostazioni" autocomplete="off"></label>
+      </div>
+    </div>
+    <div id="setNone" class="empty" hidden></div>
+    <div class="scards">${cardsHtml}</div>
+    <p class="small" style="color:var(--muted);margin-top:24px">Armony ${esc(srv()?.me?.version || '')} · dispositivo ${esc(S.device)}.</p>
+  </div>`;
+
+  const syncAllBtn = () => {
+    const cards = [...view.querySelectorAll('.scard:not([hidden])')];
+    const anyClosed = cards.some(c => !c.classList.contains('open'));
+    const b = $('#setAll'); if (b) b.textContent = anyClosed ? 'Apri tutto' : 'Chiudi tutto';
+  };
+  const setCardOpen = (c, open, persist = true) => {
+    c.classList.toggle('open', open);
+    c.querySelector('.scard-h')?.setAttribute('aria-expanded', open);
+    if (persist) {
+      const s = new Set(store.get('setCards', []));
+      open ? s.add(c.dataset.card) : s.delete(c.dataset.card);
+      store.set('setCards', [...s]);
+    }
+    syncAllBtn();
+  };
+  view.querySelectorAll('.scard-h').forEach(btn => btn.onclick = () => {
+    const c = btn.closest('.scard'); setCardOpen(c, !c.classList.contains('open'), !$('#setQ').value.trim());
   });
-  view.querySelectorAll('.stab-back').forEach(b => b.onclick = () => navStack.at(-2) === '#/impostazioni' ? history.back() : location.hash = '#/impostazioni');
+  $('#setAll').onclick = () => {
+    const cards = [...view.querySelectorAll('.scard:not([hidden])')];
+    const open = cards.some(c => !c.classList.contains('open'));
+    cards.forEach(c => setCardOpen(c, open, !$('#setQ').value.trim()));
+  };
+  $('#setQ').oninput = e => { settingsFilter(e.target.value); syncAllBtn(); };
+  $('#setQ').onkeydown = e => { if (e.key === 'Escape') { if ($('#setQ').value) { $('#setQ').value = ''; settingsFilter(''); syncAllBtn(); e.stopPropagation(); } else $('#setQ').blur(); } };
   $('#pNick').onchange = e => { P.nick = e.target.value.trim(); savePrefs(); };
   $('#pDev').onchange = e => { P.deviceName = e.target.value.trim(); savePrefs(); Live.connect(); };
   if ($('#pPw')) $('#pPw').onclick = () => Amici.passwordSheet();
@@ -4936,7 +5015,7 @@ function vSettings(id = location.hash.split('/')[2]) {
     if (el.dataset.pb === 'compat') toast('Ricarica la pagina per applicare.');
     if (el.dataset.pb === 'sync' && P.sync) { PrefSync.pull(); HistSync.run(); }
     if (el.dataset.pb === 'live') Live.connect();
-    if (Object.values(NKIND).includes(el.dataset.pb)) Notif.native();  // i tipi scelti valgono anche ad app chiusa
+    if (Object.values(NKIND).includes(el.dataset.pb)) Notif.native();
   });
   $('#cacheMB').onchange = e => { P.cacheMB = +e.target.value; savePrefs(); if (!P.cacheMB) ACache.clear().then(() => { $('#cacheUse').textContent = '0 MB usati'; }); else ACache.trim(); };
   $('#cf').oninput = e => { P.crossfade = +e.target.value; $('#cfv').textContent = P.crossfade ? P.crossfade + ' secondi' : 'spenta'; savePrefs(); };
@@ -4953,57 +5032,73 @@ function vSettings(id = location.hash.split('/')[2]) {
   Local.paint();
   if (typeof Fonti !== 'undefined' && $('#connBox')) Fonti.renderConnections($('#connBox'));
   if (typeof Temi !== 'undefined') Temi.renderStudio($('#aspettoBox'));
-  else $$('[name=theme]').forEach(r => r.onchange = () => { P.theme = r.value; savePrefs(); applyTheme(); });
-  setTab(id); setRO(); setDots();
-  // da casa a internet (o il contrario) cambia cosa si può fare sul server: lo si richiede subito
+  if (typeof Palette !== 'undefined' && $('#keysBox')) Palette.renderShortcuts($('#keysBox'));
+  if (typeof Filtri !== 'undefined' && $('#filtriBox')) Filtri.renderSettings($('#filtriBox'));
+  setTab(id); setRO(); setDots(); syncAllBtn();
   if (adm && ds?.session) Disp.fresh(ds, true).then(() => { setRO(); setDots(); });
 }
-// scheda mostrata: quella dell'indirizzo; senza, sul computer l'ultima scelta (sul telefono si vede l'elenco)
+// deep-link (es. #/impostazioni/aggiornamenti, #/impostazioni/connessioni, #/impostazioni/aspetto):
+// apre la scheda corrispondente (mantenendo quelle già aperte) e scorre dritto alla sotto-sezione
 function setTab(id) {
   const p = $('#view .setp'); if (!p) return;
-  const tabs = [...p.querySelectorAll('.stab')], want = tabs.find(t => t.dataset.t === id);
-  const on = want || tabs.find(t => t.dataset.t === store.get('setTab')) || tabs[0];
-  if (want) store.set('setTab', id);
-  if ($('#setQ').value) { $('#setQ').value = ''; settingsFilter(''); }
-  p.classList.toggle('open', !!want);
-  tabs.forEach(t => t.classList.toggle('on', t === on));
-  // gruppi aperti: quelli scelti (ricordati) e quello della scheda in vista; sul telefono, senza scelte, il primo
-  const aperti = new Set(store.get('setAperti') || (matchMedia('(min-width:861px)').matches ? [] : ['tu']));
-  const grpOn = p.querySelector(`.setnav a[data-t="${on.dataset.t}"]`)?.closest('.setgrp');
-  p.querySelectorAll('.setgrp').forEach(g => setGrp(g, aperti.has(g.dataset.g) || (g === grpOn && (want || matchMedia('(min-width:861px)').matches))));
-  p.querySelectorAll('.setnav a').forEach(a => { const o = a.dataset.t === on.dataset.t; a.classList.toggle('on', o); o ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
-  window.scrollTo(0, 0);
+  if ($('#setQ')?.value) { $('#setQ').value = ''; settingsFilter(''); }
+  const saved = new Set(store.get('setCards', []));
+  const targetSub = id ? p.querySelector(`.stab[data-t="${CSS.escape(id)}"]`) : null;
+  const targetCard = targetSub ? targetSub.closest('.scard') : (id ? p.querySelector(`.scard[data-card="${CSS.escape(id)}"]`) : null);
+  p.querySelectorAll('.scard').forEach(c => {
+    const open = saved.has(c.dataset.card) || c === targetCard;
+    c.classList.toggle('open', open);
+    c.querySelector('.scard-h')?.setAttribute('aria-expanded', open);
+  });
+  if (targetSub || targetCard) {
+    requestAnimationFrame(() => (targetSub || targetCard).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
 }
-function setGrp(g, on) { g.classList.toggle('aperto', on); g.querySelector('.setnav-h').setAttribute('aria-expanded', on); }
 // area Server in sola lettura: amministratore senza chiave da internet (il server rifiuterebbe comunque)
 function setRO() {
   const ro = dlSrv()?.me?.srvedit === false;
   $$('#view .srvfs').forEach(f => f.disabled = ro);
   $$('#view .ro-note').forEach(n => n.hidden = !ro);
 }
-// puntini sulle schede: dispositivi miei in attesa, quelli degli altri (amministratore), aggiornamento del server
+// puntini sulle schede e sul link Impostazioni in fondo alla sidebar
 function setDots() {
   const m = srv()?.me || {}, n = m.pending || 0, mine = m.admin ? m.pending_mine ?? 0 : n;
   const on = { dispositivi: mine > 0, sicurezza: n - mine > 0, aggiornamenti: !!S.updAvail };
   $$('#view [data-dot]').forEach(d => d.hidden = !on[d.dataset.dot]);
-  $$('#view [data-gdot]').forEach(d => d.hidden = ![...d.closest('.setgrp').querySelectorAll('[data-dot]')].some(x => !x.hidden));
+  $$('#view .scard').forEach(c => {
+    const any = [...c.querySelectorAll('[data-dot]')].some(x => !x.hidden);
+    const cd = c.querySelector('[data-cdot]'); if (cd) cd.hidden = !any;
+  });
+  const anyAll = Object.values(on).some(Boolean);
+  if ($('#sideSetDot')) $('#sideSetDot').hidden = !anyAll;
 }
-// ricerca fra le impostazioni: in tutte le schede, e mostra solo le voci che contengono il testo, raggruppate per scheda
+// ricerca live stile ShadeTube: apre automaticamente le schede con risultati ed evidenzia le voci trovate;
+// svuotando il campo richiude esattamente come prima
 const fold = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function settingsFilter(raw) {
   const q = fold(raw.trim()), p = $('#view .setp'); if (!p) return;
   p.classList.toggle('q', !!q);
+  const saved = new Set(store.get('setCards', []));
   let shown = 0;
-  p.querySelectorAll('.stab').forEach(g => {
-    // se qualche voce contiene il testo si mostrano solo quelle; la scheda intera solo se la nomina il titolo
-    const items = [...g.querySelectorAll('.check, label.f, .list-item, .sbody > .row, .panel > .row, .seg, .tbset')];
-    const match = items.filter(el => !q || fold(el.textContent).includes(q));
-    const whole = !q || (!match.length && fold(g.querySelector('h2').textContent + ' ' + g.dataset.k).includes(q));
-    let hits = 0;
-    items.forEach(el => { const ok = whole || match.includes(el); el.classList.toggle('nohit', !ok); hits += ok; });
-    g.querySelectorAll('.sbody > .sub, .panel > .small').forEach(el => el.classList.toggle('nohit', !whole));
-    g.hidden = !whole && !hits; if (!g.hidden) shown++;
-    p.querySelector(`.setnav a[data-t="${g.dataset.t}"]`)?.classList.toggle('dim', g.hidden);
+  p.querySelectorAll('.scard').forEach(card => {
+    const cardMatch = !q || fold(card.dataset.k || '').includes(q);
+    let subHits = 0;
+    card.querySelectorAll('.stab').forEach(g => {
+      const items = [...g.querySelectorAll('.check, label.f, .list-item, .sbody > .row, .panel > .row, .seg, .tbset, .krow')];
+      const match = items.filter(el => !q || fold(el.textContent).includes(q));
+      const whole = !q || (!match.length && fold((g.getAttribute('aria-label') || '') + ' ' + (g.dataset.k || '')).includes(q));
+      let hits = 0;
+      items.forEach(el => { const ok = whole || match.includes(el); el.classList.toggle('nohit', !ok); hits += ok; });
+      g.querySelectorAll('.sbody > .sub, .panel > .small').forEach(el => el.classList.toggle('nohit', !whole));
+      g.hidden = !whole && !hits;
+      if (!g.hidden) subHits++;
+    });
+    const vis = !q || subHits > 0 || cardMatch;
+    card.hidden = !vis;
+    if (vis) shown++;
+    const open = q ? vis : saved.has(card.dataset.card);
+    card.classList.toggle('open', open);
+    card.querySelector('.scard-h')?.setAttribute('aria-expanded', open);
   });
   const none = $('#setNone'); none.hidden = !q || shown > 0;
   if (q && !shown) none.innerHTML = `Nessuna impostazione contiene «${esc(raw.trim())}». Prova con una parola più corta, come «qualità» o «tema».`;
@@ -7376,22 +7471,47 @@ function wirePlayer() {
   });
   Bus.addEventListener('track', fillSelectors);
 }
-// barra laterale su schermo largo: le playlist del server attivo, sempre a portata.
-// Si ridisegna da sola quando una playlist nasce, cambia o sparisce ('playlists')
+// barra laterale su schermo largo (calibrata su ShadeTube Sidebar::refresh):
+// intestazione «Playlist» con tasto + rapido (Nuova / Importa Spotify / Link), «Preferiti» fissato in cima
+// col contatore mono, cartelle e playlist pronte per il drag-and-drop
 async function sidePlaylists() {
   const box = $('#sidePl'); if (!box) return;
   let pls = []; try { if (srv()) pls = arr((await api('getPlaylists')).playlists?.playlist); } catch {}
+  let likedN = starIds?.size || 0;
+  if (!likedN && srv()) { try { likedN = arr((await api('getStarred2')).starred2?.song).length; } catch {} }
   const cur = (location.hash.match(/^#\/playlist\/(.+)/) || [])[1], curId = cur ? decodeURIComponent(cur) : '';
   const dirs = Array.isArray(P.plDir) ? P.plDir : [], inDir = new Set(dirs.flatMap(d => d.ids || []));
   const byId = new Map(pls.map(p => [p.id, p]));
-  const row = p => `<a href="#/playlist/${encodeURIComponent(p.id)}" data-pl="${esc(p.id)}" title="${esc(p.name)}"${curId === p.id ? ' class="on"' : ''}>
+  const row = p => `<a href="#/playlist/${encodeURIComponent(p.id)}" data-pl="${esc(p.id)}" data-drop-pl="${esc(p.id)}" title="${esc(p.name)}"${curId === p.id ? ' class="on"' : ''}>
     <span class="pic">${p.songCount ? imgTag(p.coverArt, 80) : ic('list')}</span><span class="grow"><b>${esc(p.name)}</b><small>${esc(p.owner || srv()?.user || '')}</small></span><span class="pl-cnt">${p.songCount || 0}</span></a>`;
   const dirHtml = dirs.map(d => {
     const items = (d.ids || []).map(id => byId.get(id)).filter(Boolean);
     return items.length ? `<div class="pldir-h">${ic('list')}<span>${esc(d.name)}</span></div>${items.map(row).join('')}` : '';
   }).join('');
   const loose = pls.filter(p => !inDir.has(p.id));
-  box.innerHTML = pls.length ? `<h3>Le tue playlist</h3>${dirHtml}${loose.map(row).join('')}` : '';
+  const likedRow = `<a href="#/preferiti" class="pl-liked${Scene.r === 'preferiti' ? ' on' : ''}" data-drop-liked="1" title="Brani che ti piacciono">
+    <span class="pic pl-heart">${ic('heart')}</span><span class="grow"><b>Brani che ti piacciono</b><small>Preferiti</small></span><span class="pl-cnt" id="sideLikedCnt">${likedN}</span></a>`;
+  box.innerHTML = `<div class="pl-head"><h3>Playlist</h3><button class="icon-btn pl-add" id="sidePlAdd" type="button" title="Nuova playlist o importa" aria-label="Nuova playlist o importa">${ic('plus')}</button></div>${likedRow}${dirHtml}${loose.map(row).join('')}`;
+  $('#sidePlAdd')?.addEventListener('click', () => {
+    const d = $('#dlg'); d.className = 'sheet';
+    d.innerHTML = `<div class="head"><b>Playlist</b></div>
+      <button class="mi" data-spa="new">${ic('plus')}<span class="grow">Nuova playlist</span></button>
+      ${typeof Fonti !== 'undefined' && Fonti.spOk() ? `<button class="mi" data-spa="sp">${ic('ytm')}<span class="grow">Importa da Spotify (ZIP / Link / OAuth)<small style="display:block;color:var(--muted);font-weight:500">Sincronizza playlist e storico sulla tua utenza</small></span></button>
+      <button class="mi" data-spa="ext">${ic('list')}<span class="grow">Apri playlist Spotify e YouTube</span></button>` : ''}
+      <button class="mi" data-spa="lib">${ic('lib')}<span class="grow">Gestisci cartelle in Libreria</span></button>`;
+    d.querySelectorAll('[data-spa]').forEach(b => b.onclick = async () => {
+      d.close();
+      if (b.dataset.spa === 'new') {
+        const name = await ask('Nuova playlist', { placeholder: 'Nome della playlist', ok: 'Crea' });
+        if (!name) return;
+        try { await api('createPlaylist', { name }); emit('playlists'); toast('Playlist creata.'); } catch (e) { toast(e.message); }
+      } else if (b.dataset.spa === 'sp') location.hash = '#/impostazioni/catalogo';
+      else if (b.dataset.spa === 'ext') location.hash = '#/libreria';
+      else if (b.dataset.spa === 'lib') location.hash = '#/libreria';
+    });
+    closeOutside(d); d.showModal();
+  });
+  if (typeof Palette !== 'undefined' && Palette.wireSidebarDrops) Palette.wireSidebarDrops(box);
 }
 async function boot() {
   paintNav();
@@ -7403,6 +7523,7 @@ async function boot() {
   Wave.init();
   Engine.init(); wirePlayer();
   if (typeof Temi !== 'undefined') { Temi.apply(); Temi.wireChrome(); }
+  if (typeof Palette !== 'undefined') Palette.init();
   await Offline.init(); await Local.init(); PhoneDl.init(); ACache.init();
   try { const q = await DB.get('stato', 'queue'); if (q?.queue && q.at > store.get('queueAt', 0)) { S.queue = q.queue; S.index = q.index; } } catch {}
   if (srv()?.session && Disp.ok(srv()) && Disp.stale(srv())) await Promise.race([Disp.fresh(srv(), true), sleep(4000)]);

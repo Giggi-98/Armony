@@ -184,6 +184,13 @@ MIGRATIONS = [
                               lrc TEXT, disabled INTEGER NOT NULL DEFAULT 0, updated REAL NOT NULL,
                               PRIMARY KEY (user, k));
     """,
+    # 21: filtri contenuti per utente (Snooze 30gg, Blocklist brani/artisti, Explicit, filtro musica AI) e cache
+    # server delle liste community di artisti AI (filtri.py, capacità "filtri")
+    """
+    CREATE TABLE user_filters (user TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}', updated REAL NOT NULL);
+    CREATE TABLE ai_cache (src TEXT PRIMARY KEY, names TEXT NOT NULL DEFAULT '[]', count INTEGER NOT NULL DEFAULT 0,
+                           updated REAL NOT NULL);
+    """,
 ]
 
 _local = threading.local()

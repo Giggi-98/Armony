@@ -345,7 +345,8 @@ const Temi = (() => {
     $('#tbFwd')?.addEventListener('click', () => history.forward());
     $('#tbSrc')?.addEventListener('click', () => typeof ctxDialog === 'function' && ctxDialog());
     $('#tbSearch')?.addEventListener('click', () => {
-      if (location.hash.startsWith('#/cerca')) $('#q')?.focus();
+      if (typeof Palette !== 'undefined') Palette.open();
+      else if (location.hash.startsWith('#/cerca')) $('#q')?.focus();
       else { if (typeof searchFocus !== 'undefined') searchFocus = true; location.hash = '#/cerca'; }
     });
 
@@ -383,11 +384,13 @@ const Temi = (() => {
 
     mDark.addEventListener?.('change', apply);
     Bus.addEventListener('track', e => onTrack(e.detail));
-    // Aggiorna la pillola sorgente nella topbar
+    // Aggiorna la pillola sorgente nella topbar (in stile ShadeTube: server + YouTube Music)
     const syncSrc = () => {
       const el = $('#tbSrc'); if (!el) return;
-      const s = srv(), q = QUALITIES[activeQuality()]?.short || '';
-      el.innerHTML = `<i></i><span>${esc(s ? s.name : 'Nessun server')}${q ? ' · ' + esc(q) : ''}</span>`;
+      const s = srv(), ytm = typeof Fonti !== 'undefined' && Fonti.ytmOk();
+      const q = currentTrack()?.ytm ? 'YouTube Music' : (QUALITIES[activeQuality()]?.short || '');
+      const extra = ytm && q !== 'YouTube Music' ? ' · YTM' : '';
+      el.innerHTML = `<i></i><span>${esc(s ? s.name : 'Nessun server')}${q ? ' · ' + esc(q) : ''}${extra}</span>`;
     };
     Bus.addEventListener('track', syncSrc);
     new MutationObserver(syncSrc).observe($('#ctxBtn'), { childList: true, subtree: true });
