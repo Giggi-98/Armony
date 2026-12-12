@@ -27,6 +27,30 @@ Perché il sistema è fatto così e cos'altro era sul tavolo. `LEGGIMI.md` dice
 
 ---
 
+## 2026-12-12 — Playlist sincronizzate compatte e aggiornamento selettivo
+
+- **Contesto.** La grande intestazione lasciava poco spazio ai brani. Il comando nella playlist Spotify passava dal giro dell'intera libreria e un video già abbinato veniva scaricato direttamente, senza tentativi successivi.
+- **Scelta.** Usa una tabella compatta adattiva, mostra i conteggi Spotify quando disponibili e identifica gli ascolti importati come personali. Il ponte Desktop legge e invia la playlist selezionata tramite una rotta dedicata. I download singoli e in blocco usano la coda dei brani con tentativi ordinati per fonte.
+- **Alternative scartate.** Filtrare il risultato del giro completo avrebbe comunque interrogato il resto della libreria. Passare alla rotta di sincronizzazione generale una sola playlist avrebbe fatto eliminare le altre. I download diretti ignoravano i fallback dopo un errore.
+- **Conseguenze.** Un aggiornamento selettivo conserva le altre playlist e gli abbinamenti già risolti. La versione Desktop aggiornata abilita il nuovo comando per le liste dell'account Spotify. YouTube Music ha la prima opportunità, seguita da YouTube e SoundCloud quando necessario.
+- **Da rivedere se** Spotify modifica la paginazione o i dati disponibili per traccia, oppure si aggiunge una nuova fonte di download.
+
+## 2026-12-12 — Ricerca, focus e collegamento al server più accessibili
+
+- **Contesto.** I titoli dei brani si attivavano cliccando la riga, il ridisegno di «Altro» poteva perdere il focus e una risposta tardiva poteva sovrascrivere una ricerca successiva. Nella finestra desktop il collegamento poteva fallire senza un messaggio.
+- **Scelta.** Usa pulsanti nativi per i titoli, mantieni il focus al ridisegno della sidebar e usa l'altezza misurata del lettore per calcolare lo spazio di scorrimento. Aggiorna i risultati solo per la ricerca corrente. Nel launcher usa un modulo con esito esplicito e un solo tentativo in corso.
+- **Alternative scartate.** Aggiungere scorciatoie e gestione dei tasti su controlli simulati duplicherebbe le interazioni native. Riservare un'altezza fissa al lettore lascerebbe scoperti i casi con testo ingrandito o barre di sistema più alte.
+- **Conseguenze.** Le modifiche al client condiviso arrivano nel browser, in Electron e nel prossimo pacchetto Android. La finestra di collegamento viene aggiornata con il prossimo pacchetto desktop.
+- **Da rivedere se** cambiano gli elementi fissi della pagina o il modello di navigazione tra i risultati di ricerca.
+
+## 2026-12-12 — Modern Web Guidance obbligatoria per gli agenti
+
+- **Contesto.** Armony usa la stessa UI web nel browser, su Android e su desktop. Gli agenti devono consultare le stesse indicazioni sulle API web e sulla compatibilità.
+- **Scelta.** `AGENTS.md` impone la consultazione prima del lavoro sul frontend. Claude Code e Gemini CLI lo importano dai loro file di contesto. Copilot riceve la regola anche nelle istruzioni del repository. La copia di progetto in `.agents/skills/modern-web-guidance/` proviene dalla [revisione `583b65a`](https://github.com/GoogleChrome/modern-web-guidance/tree/583b65a74d801452949eee62242c1e432b804b1e).
+- **Alternative scartate.** Le installazioni personali e indipendenti lascerebbero i nuovi cloni senza una regola comune e senza guide consultabili offline.
+- **Conseguenze.** Le guide locali vanno aggiornate insieme alla skill da una revisione a monte. `.mwgrc` disattiva la telemetria del CLI nel progetto.
+- **Da rivedere se** cambia il formato della skill o il modo in cui gli agenti caricano le istruzioni del repository.
+
 ## 2026-12-12 — Contratto grafico 1-a-1 ShadeTube, guardrail anti-caos e fix ponte Spotify Desktop
 **Contesto:** la verifica empirica su desktop e WebApp ha evidenziato disallineamenti rispetto a `ShadeTube` (sidebar con 6 voci principali anziché 3, `ReferenceError: starIds is not defined` che bloccava `#sidePl`, selettore Icon Rail `html.rail` disallineato da `:root[data-rail="on"]`, doppi highlight su `YouTube Music`, titoli `.phero-title` troppo grandi su nomi lunghi, riquadri annidati e colonne strette in `Impostazioni → Connessioni`, pulsanti duplicati in `Spotify & YouTube`, stati vuoti a tutta larghezza) e il blocco post-login Spotify in `desktop/bridge.js` quando `api.spotify.com/v1/me` restituiva 401/403 o l'accesso atterrava su `accounts.spotify.com/*/status` lasciando l'utente dentro il Web Player.
 **Scelta:**

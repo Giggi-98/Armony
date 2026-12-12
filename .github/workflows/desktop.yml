@@ -38,6 +38,7 @@ jobs:
           cp "dist/armony-desktop-${v}.AppImage" "$RUNNER_TEMP/out/armony-desktop-v${v}.AppImage"
           cp "dist/armony-desktop-${v}.AppImage" "$RUNNER_TEMP/out/armony-desktop.AppImage"
           cp "dist/armony-desktop-${v}.deb" "$RUNNER_TEMP/out/armony-desktop-v${v}.deb"
+          cp "dist/armony-desktop-${v}.deb" "$RUNNER_TEMP/out/armony-desktop.deb"
           (cd "$RUNNER_TEMP/out" && sha256sum * > armony-desktop-linux.sha256)
 
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
@@ -47,6 +48,7 @@ jobs:
             ${{ runner.temp }}/out/armony-desktop-*.AppImage
             ${{ runner.temp }}/out/armony-desktop.AppImage
             ${{ runner.temp }}/out/armony-desktop-*.deb
+            ${{ runner.temp }}/out/armony-desktop.deb
             ${{ runner.temp }}/out/armony-desktop-linux.sha256
 
   windows:

@@ -1,9 +1,10 @@
 {
   "name": "armony-desktop",
   "productName": "Armony",
-  "version": "0.73.10",
+  "version": "0.73.11",
   "private": true,
   "description": "Armony Desktop: lettore nativo con Mini-Player, scorciatoie globali, System Tray e ponte di accesso integrato per Spotify e YouTube Music",
+  "homepage": "https://github.com/Giggi-98/Armony",
   "author": "Armony",
   "license": "MIT",
   "main": "main.js",
@@ -58,6 +59,9 @@
           ]
         }
       ]
+    },
+    "deb": {
+      "maintainer": "Armony <156560742+Giggi-98@users.noreply.github.com>"
     },
     "win": {
       "icon": "assets/icon.ico",

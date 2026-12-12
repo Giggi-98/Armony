@@ -267,8 +267,37 @@ const Fonti = (() => {
     loadHome();
   }
 
+  function externalTrackTable(tracks, spotify, canDownload) {
+    if (!tracks.length) return '<div class="empty">Playlist vuota.</div>';
+    const number = new Intl.NumberFormat('it-IT');
+    const compact = new Intl.NumberFormat('it-IT', { notation: 'compact', maximumFractionDigits: 1 });
+    return `<table id="exList" class="ext-tracks${canDownload ? ' can-download' : ''}" aria-label="Brani della playlist">
+      <thead><tr><th scope="col" class="ext-pos">#</th><th scope="col">Brano</th><th scope="col" class="ext-album">Album</th>${spotify ? '<th scope="col" class="ext-count">Stream Spotify</th>' : ''}<th scope="col" class="ext-duration">Durata</th><th scope="col" class="ext-source">Fonte</th><th scope="col" class="ext-actions"><span class="visually-hidden">Azioni</span></th></tr></thead>
+      <tbody>${tracks.map((t, i) => {
+        const title = esc(t.title), artist = esc(t.artist || ''), duration = t.duration ? fmt(t.duration) : '';
+        const source = t.navId ? 'In libreria' : t.fed ? 'In rete' : t.ytm?.vid ? 'YouTube Music' : 'Da abbinare';
+        const global = Number.isSafeInteger(t.spotifyStreams), personal = Number.isSafeInteger(t.spotifyListens);
+        const streams = global ? number.format(t.spotifyStreams) : personal ? `${number.format(t.spotifyListens)} tuoi` : '—';
+        const listening = personal ? `${number.format(t.spotifyListens)} ascolti tuoi` : '';
+        const countLabel = spotify ? (global ? `${streams} stream Spotify` : listening) : '';
+        const mobileStreams = spotify ? (global ? `${compact.format(t.spotifyStreams)} stream` : listening) : '';
+        const art = t.coverArt ? imgTag(t.coverArt, 80, sid()) : /^https:\/\//i.test(t.coverUrl || '') ? `<img src="${esc(t.coverUrl)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+        return `<tr data-ext-index="${i}"><td class="ext-pos">${i + 1}</td>
+          <th scope="row" class="ext-track"><button class="ext-track-play" type="button" data-ep="${i}" aria-label="Riproduci ${title}${artist ? ` · ${artist}` : ''}"${countLabel ? ` aria-describedby="ext-count-${i}"` : ''}>
+            <span class="ext-cover">${ic('album')}${art}<span>${ic('play', true)}</span></span>
+            <span class="ext-track-text"><b title="${title}">${title}</b><small><span class="ext-track-artist">${artist}<span class="ext-track-detail">${duration ? ` · ${duration}` : ''}</span></span>${mobileStreams ? `<span class="ext-track-streams" aria-hidden="true" title="${countLabel}">${mobileStreams}</span>` : ''}</small></span>
+            ${countLabel ? `<span id="ext-count-${i}" class="visually-hidden">${countLabel}</span>` : ''}
+          </button></th>
+          <td class="ext-album" title="${esc(t.album || '')}">${esc(t.album || '—')}</td>
+          ${spotify ? `<td class="ext-count"${!global && personal ? ' title="Ascolti personali dallo storico Spotify importato"' : ''}>${streams}</td>` : ''}
+          <td class="ext-duration">${duration || '—'}</td><td class="ext-source">${source}</td>
+          <td class="ext-actions"><div>${canDownload && !t.navId && t.downloadKey ? `<button class="icon-btn" type="button" data-ed="${i}" aria-label="Scarica ${title} sul server" title="Scarica sul server">${ic('down')}</button>` : ''}${!t.navId ? `<button class="icon-btn" type="button" data-em="${i}" aria-label="Cambia versione di ${title}" title="Cambia versione">${ic('repeat')}</button>` : ''}</div></td>
+        </tr>`;
+      }).join('')}</tbody></table>`;
+  }
+
   // Vista Playlist Esterne sincronizzate (Spotify + YouTube Music) (#/fonti, #/fonti/<eid>)
-  async function vFonti(eid = '') {
+  async function vFonti(eid = '', feedback = '') {
     if (!srv()) return noServer();
     if (!spOk()) {
       view.innerHTML = '<h1>Spotify e YouTube</h1><div class="empty"><h3>Non disponibile su questo server</h3><p>Aggiorna il server Armony per sincronizzare playlist Spotify e YouTube Music.</p></div>';
@@ -276,73 +305,85 @@ const Fonti = (() => {
     }
     const n = Scene.nav;
     if (eid) {
-      view.innerHTML = `<div class="sk-page">${SK.row.repeat(8)}</div>`;
-      const pl = await dlApi('/api/ext/playlists/' + encodeURIComponent(eid));
+      const endpoint = '/api/ext/playlists/' + encodeURIComponent(eid);
+      if (!feedback) view.innerHTML = `<div class="sk-page">${SK.row.repeat(8)}</div>`;
+      const pl = await dlApi(endpoint);
       if (stale(n)) return;
       const trs = pl.tracks || [], miss = Math.max(0, pl.total - pl.in_lib);
-      view.innerHTML = `<div class="phero">
-        <div class="phero-art">${pl.cover ? `<img src="${esc(pl.cover)}" alt="" onerror="this.remove()">` : ic('list')}</div>
-        <div class="phero-info"><span class="phero-kind">${pl.svc === 'spotify' ? 'SPOTIFY' : 'YOUTUBE MUSIC'} · ${pl.auto_sync ? 'SYNC AUTOMATICA' : 'IMPORTATA'}</span>
-          <h1 class="phero-title${String(pl.name || '').length > 26 ? ' long' : ''}">${esc(pl.name)}</h1>
+      const canDownload = !!access().download, spotify = pl.svc === 'spotify', desktop = pl.ext_id.startsWith('desk:');
+      view.innerHTML = `<section class="ext-playlist" aria-labelledby="extTitle"><div class="st-head ext-head">
+        <div class="phero-art">${ic('list')}${pl.cover ? `<img src="${esc(pl.cover)}" alt="" onerror="this.remove()">` : ''}</div>
+        <div class="phero-info"><span class="phero-kind">${spotify ? 'Spotify' : 'YouTube Music'} · ${desktop ? 'Account' : pl.auto_sync ? 'Sync automatica' : 'Importata'}</span>
+          <h1 id="extTitle" class="phero-title${String(pl.name || '').length > 26 ? ' long' : ''}">${esc(pl.name)}</h1>
           ${pl.desc ? `<p class="phero-desc">${esc(pl.desc)}</p>` : ''}
-          <p class="phero-meta">${pl.total} brani · ${pl.in_lib} in libreria Navidrome · ${miss} in streaming YouTube Music${pl.last_sync ? ' · aggiornata ' + ago(pl.last_sync * 1000) : ''}</p>
+          <p class="phero-meta"><b>${pl.total} brani</b> · ${pl.in_lib} in libreria${miss ? ` · ${miss} mancanti sul server` : ''}${pl.last_sync ? ' · aggiornata ' + ago(pl.last_sync * 1000) : ''}</p>
         </div></div>
-        <div class="actionbar">
-          ${trs.length ? `<button class="ab-play" id="exPlay" aria-label="Riproduci">${ic('play', true)}</button>` : ''}
-          ${pl.auto_sync || !pl.ext_id.startsWith('zip:') ? `<button class="btn" id="exSync">${ic('repeat')} Sincronizza ora</button>` : ''}
-          ${access().download && miss > 0 ? `<button class="btn" id="exDl">${ic('down')} Scarica ${miss} mancanti sul server</button>` : ''}
-          <button class="btn danger" id="exDel">${ic('trash')} Rimuovi</button>
+        <div class="st-toolbar ext-toolbar">
+          ${trs.length ? `<button class="btn sm primary" type="button" id="exPlay">${ic('play', true)} Riproduci</button>` : ''}
+          ${!pl.ext_id.startsWith('zip:') ? `<button class="btn sm" type="button" id="exSync">${ic('repeat')} Sincronizza ora</button>` : ''}
+          ${canDownload && miss > 0 ? `<button class="btn sm" type="button" id="exDl" aria-label="Scarica ${miss} brani mancanti sul server">${ic('down')} Scarica ${miss} mancanti</button>` : ''}
+          <button class="icon-btn" type="button" id="exDel" aria-label="Rimuovi la playlist" title="Rimuovi la playlist">${ic('trash')}</button>
         </div>
-        <div class="catlist" id="exList">${trs.map((t, i) => `<div class="catrow">
-          <span class="mono-num" style="width:26px;text-align:right;color:var(--muted);font-size:.82rem">${String(i + 1).padStart(2, '0')}</span>
-          <span class="catart">${t.coverArt ? imgTag(t.coverArt, 80, sid()) : ic('album')}<button class="catprev" data-ep="${i}" aria-label="Ascolta ${esc(t.title)}">${ic('play', true)}</button></span>
-          <span class="grow"><b>${esc(t.title)}${typeof fedMark === 'function' ? fedMark(t) : ''} ${t.navId ? '<span class="tag ok">libreria</span>' : t.fed ? `<span class="tag fed-tag">${ic('globe')} ${esc(t.fed.node || 'federazione')}</span>` : '<span class="tag">streaming YTM</span>'}</b>
-            <small>${esc(t.artist)}${t.album ? ' · ' + esc(t.album) : ''}${t.duration ? ' · ' + fmt(t.duration) : ''}</small></span>
-          ${!t.navId ? `<button class="icon-btn" data-em="${i}" title="Versione sbagliata?">${ic('repeat')}</button>` : ''}
-        </div>`).join('') || '<div class="empty">Playlist vuota.</div>'}</div>`;
+        <p id="exStatus" class="ext-status" role="status" aria-atomic="true">${esc(feedback)}</p>
+        ${externalTrackTable(trs, spotify, canDownload)}</section>`;
+      const status = $('#exStatus'), list = $('#exList');
+      const enqueue = async (t, btn) => {
+        if (t && !t.downloadKey) return;
+        if (btn) btn.disabled = true;
+        status.textContent = t ? `Accodo «${t.title}»…` : 'Accodo i brani mancanti…';
+        try {
+          const r = await dlApi(endpoint + '/scarica', { method: 'POST', ...(t ? { body: JSON.stringify({ track_key: t.downloadKey }) } : {}) });
+          status.textContent = r.queued === 1 ? 'Un brano aggiunto alla coda del server.'
+            : r.queued ? `${r.queued} brani aggiunti alla coda del server.` : 'I brani richiesti sono già in coda o in libreria.';
+        } catch (err) { status.textContent = err.message || 'Impossibile accodare il download.'; }
+        finally { if (btn) btn.disabled = false; }
+      };
       $('#exPlay')?.addEventListener('click', () => playList(trs, 0));
-      $('#exList').querySelectorAll('[data-ep]').forEach(b => b.onclick = () => playList(trs, +b.dataset.ep));
-      $('#exList').querySelectorAll('[data-em]').forEach(b => b.onclick = () => matchDialog(trs[+b.dataset.em]));
-      $('#exList').addEventListener('contextmenu', e => {
-        const row = e.target.closest('.catrow'); if (!row) return;
-        const idx = +row.querySelector('[data-ep]')?.dataset.ep;
+      list?.addEventListener('click', e => {
+        const btn = e.target.closest('button'); if (!btn) return;
+        if ('ep' in btn.dataset) playList(trs, +btn.dataset.ep);
+        if ('em' in btn.dataset) matchDialog(trs[+btn.dataset.em]);
+        if ('ed' in btn.dataset) enqueue(trs[+btn.dataset.ed], btn);
+      });
+      list?.addEventListener('contextmenu', e => {
+        const row = e.target.closest('[data-ext-index]'); if (!row) return;
+        const idx = +row.dataset.extIndex;
         const t = trs[idx]; if (!t) return;
         e.preventDefault();
         ctxMenu([e.clientX, e.clientY], [
           ['play', 'Riproduci subito', () => playList(trs, idx)],
-          access().download && !t.navId ? ['down', 'Scarica sul server', () => saveToLib(t)] : null,
+          canDownload && !t.navId && t.downloadKey ? ['down', 'Scarica sul server', () => enqueue(t)] : null,
           !t.navId ? ['repeat', 'Versione sbagliata? (cambia video)', () => matchDialog(t)] : null,
         ].filter(Boolean), `<b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small>`);
       });
       $('#exSync')?.addEventListener('click', async e => {
         const btn = e.currentTarget;
-        if (String(pl.ext_id || '').startsWith('desk:')) {
-          if (!window.ARMONY_DESKTOP?.sync) {
-            return toast('Questa playlist Spotify si sincronizza dall\'App Desktop Armony (in automatico ogni 2 ore o con «Sincronizza ora» sul PC).');
-          }
-          btn.disabled = true;
-          try {
-            const s = dlSrv();
-            toast('Sincronizzo Spotify in background…', 2500);
-            await window.ARMONY_DESKTOP.sync('spotify', { serverUrl: s ? absUrl(s.url) : location.origin, token: s?.session || '', silent: true });
-            emit('playlists');
-            toast('Playlist Spotify sincronizzata!');
-            vFonti(eid);
-          } catch (err) { btn.disabled = false; toast(err.message || 'Errore sync Spotify.'); }
+        if (desktop && !window.ARMONY_DESKTOP?.syncPlaylist) {
+          status.textContent = 'Per sincronizzare questa playlist, aprila nell’app Armony Desktop aggiornata.';
           return;
         }
+        const hadFocus = document.activeElement === btn;
         btn.disabled = true;
-        try { await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}/sync`, { method: 'POST' }); emit('playlists'); toast('Playlist sincronizzata.'); vFonti(eid); }
-        catch (err) { btn.disabled = false; toast(err.message); }
+        status.textContent = 'Sincronizzo questa playlist…';
+        try {
+          if (desktop) {
+            const s = dlSrv();
+            await window.ARMONY_DESKTOP.syncPlaylist(eid, pl.ext_id.slice(5), { serverUrl: s ? absUrl(s.url) : location.origin, token: s?.session || '' });
+          } else await dlApi(endpoint + '/sync', { method: 'POST' });
+          emit('playlists');
+          if (stale(n)) return;
+          try { await vFonti(eid, 'Playlist sincronizzata.'); }
+          catch { status.textContent = 'Playlist sincronizzata. Riaprila per aggiornare la vista.'; }
+        } catch (err) { status.textContent = err.message || 'Sincronizzazione non riuscita.'; }
+        finally {
+          btn.disabled = false;
+          if (!stale(n) && hadFocus && document.activeElement === document.body) $('#exSync')?.focus({ preventScroll: true });
+        }
       });
-      $('#exDl')?.addEventListener('click', async e => {
-        e.currentTarget.disabled = true;
-        try { const r = await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}/scarica`, { method: 'POST' }); toast(`${r.queued} brani messi in coda per il download su Navidrome.`); }
-        catch (err) { e.currentTarget.disabled = false; toast(err.message); }
-      });
+      $('#exDl')?.addEventListener('click', e => enqueue(null, e.currentTarget));
       $('#exDel')?.addEventListener('click', async () => {
         if (!confirm(`Rimuovere la playlist «${pl.name}» dalle fonti sincronizzate?`)) return;
-        await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}`, { method: 'DELETE' });
+        await dlApi(endpoint, { method: 'DELETE' });
         emit('playlists');
         toast('Playlist rimossa.'); location.hash = '#/libreria/playlist';
       });

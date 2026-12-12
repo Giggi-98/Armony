@@ -34,6 +34,7 @@ from flask import Blueprint, g, jsonify, request
 
 import diagnosi
 import metadati
+import ytmusic
 
 bp = Blueprint("scelta", __name__)
 A = None
@@ -95,6 +96,23 @@ def dettagli(url):
         i = y.extract_info(url, download=False, process=False) or {}
     return {"duration": i.get("duration"), "channel": i.get("channel") or i.get("uploader"), "artists": i.get("artists") or ([i["artist"]] if i.get("artist") else []),
             "url": i.get("webpage_url") or url}
+
+
+def cerca_ytmusic(m, user=None):
+    """Interroga il catalogo Brani di YouTube Music con titolo, artisti e durata già disponibili."""
+    q = " ".join([*(m.get("artists") or [])[:1], m.get("title") or ""]).strip()
+    songs = ytmusic.search_ytm(q, "songs", user=user, limit=8)["songs"]
+    out = []
+    for t in songs:
+        vid = (t.get("ytm") or {}).get("vid") or ""
+        if not ytmusic.VID_RE.fullmatch(vid):
+            continue
+        c = dict(url=f"https://music.youtube.com/watch?v={vid}", title=t["title"], channel=t.get("artist") or "",
+                 duration=t.get("duration"), source="ytmusic")
+        c["score"], c["flags"] = punteggio(c, m)
+        if c["score"] >= MIN:
+            out.append(c)
+    return sorted(out, key=lambda c: -c["score"])
 
 
 def cerca(m, fonti=("ytmusic", "youtube", "soundcloud"), arricchisci=2, presto=False):

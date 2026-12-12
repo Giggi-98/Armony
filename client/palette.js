@@ -945,6 +945,7 @@ const Palette = (() => {
       const inText = !!e.target.closest('input,textarea,select,[contenteditable]');
       const combo = normCombo(e);
       if (!combo) return;
+      if (combo === 'Space' && e.target.closest('button, summary')) return;
       // match esatto con la tabella personalizzata
       const act = ACTIONS.find(a => bindingOf(a.id) === combo && (!inText || a.inText));
       if (!act) return;

@@ -564,10 +564,16 @@ function paintNav(activeR) {
   const moreHtml = moreVis.map(h => (h === armonyFirst ? '<div class="nav-sub-sep">Armony</div>' : '') + item(h, true)).join('');
   const html = mainVis.map(h => item(h)).join('')
     + (moreVis.length ? `<button class="ngrp" type="button" data-g="altro" aria-expanded="${open}" aria-controls="ng-altro" title="Altro"><span class="lbl">Altro</span>${ic('chev')}</button>
-      <div class="nsub${open ? ' open' : ''}" id="ng-altro"><div>${moreHtml}</div></div>` : '')
+      <div class="nsub${open ? ' open' : ''}" id="ng-altro"${open ? '' : ' inert'}><div>${moreHtml}</div></div>` : '')
     + (pinned ? item(pinned) : '');
-  if ($('#nav').dataset.k === html) return;
-  $('#nav').dataset.k = html; $('#nav').innerHTML = html;
+  const nav = $('#nav');
+  if (nav.dataset.k === html) return;
+  const active = nav.contains(document.activeElement) ? document.activeElement : null;
+  nav.dataset.k = html; nav.innerHTML = html;
+  if (active) {
+    const link = [...nav.querySelectorAll('a')].find(a => a.dataset.r === active.dataset.r && !a.closest('[inert]'));
+    (link || nav.querySelector('.ngrp'))?.focus({ preventScroll: true });
+  }
 }
 function navToggle(g, open) {
   const cur = !!store.get('navMore', false);
@@ -578,6 +584,11 @@ function navToggle(g, open) {
   markNav(Scene.r || 'home');
 }
 const view = $('#view');
+$('#skipView').addEventListener('click', e => {
+  e.preventDefault();
+  view.focus({ preventScroll: true });
+  view.scrollIntoView({ block: 'start' });
+});
 const ROUTE_PARENT = { playlist: 'libreria', collab: 'libreria', mix: 'home', album: 'libreria', artista: 'libreria', 'album-dz': 'libreria', 'artista-dz': 'libreria', genere: 'libreria', decennio: 'libreria', fonti: 'libreria' };
 // su telefono: fino a quattro sezioni nella barra in basso (scelte in Impostazioni → Aspetto, o tenendo premuta la barra),
 // le altre nel foglio "Altro". Si salvano su questo dispositivo; una sezione che non esiste più riporta al predefinito
@@ -682,7 +693,7 @@ const _songRow = (t, i, opts, cur, art, alb) => {
     <div class="song ${art ? '' : 'noart'} ${cur && key(cur) === key(t) ? 'now' : ''}" data-act="${opts.queue ? 'qplay' : 'play'}" data-i="${i}" data-tid="${esc(t.id)}">
       <span class="n">${String(n).padStart(2, '0')}</span>
       <span class="thumb">${art ? imgTag(t.coverArt, 84, t.serverId) : ''}</span>
-      <span class="t"><b>${Offline.has(t) ? '<span class="badge-off" title="Disponibile offline"></span>' : ''}${esc(t.title)}${fedMark(t)}</b><small>${esc(t.artist)}${t.playCount > 0 ? `<span class="pcnt" title="${t.playCount} riproduzioni"> · ${t.playCount.toLocaleString('it-IT')} stream</span>` : ''}</small></span>
+      <button type="button" class="t song-play" aria-label="Riproduci ${esc(t.title)}${t.artist ? ` · ${esc(t.artist)}` : ''}"><b>${Offline.has(t) ? '<span class="badge-off" title="Disponibile offline"></span>' : ''}${esc(t.title)}${fedMark(t)}</b><small>${esc(t.artist)}${t.playCount > 0 ? `<span class="pcnt" title="${t.playCount} riproduzioni"> · ${t.playCount.toLocaleString('it-IT')} stream</span>` : ''}</small></button>
       ${alb ? `<span class="al">${t.album ? `<span${t.albumId ? ` data-act="album" data-id="${esc(t.albumId)}"` : ''}>${esc(t.album)}</span>` : ''}</span>` : ''}
       <span class="d">${fmt(t.duration)}</span>
       <span class="acts">
@@ -1356,73 +1367,98 @@ async function vSearch() {
   if (!srv()) return noServer();
   const n = Scene.nav;
   view.innerHTML = UI.head({ title: 'Cerca', actions: typeof LyrTools !== 'undefined' && LyrTools.cap() ? `<button class="btn sm" id="sByLyr">${ic('lyrics')} Da una frase</button>` : '' }) + `
-    <label class="hsearch">${ic('search')}<input type="search" id="q" placeholder="Cosa vuoi ascoltare?" aria-label="Cerca brani, artisti, album" enterkeyhint="search" autocomplete="off"></label>
+    <form class="hsearch" role="search"><label for="q" aria-hidden="true">${ic('search')}</label><input type="search" id="q" placeholder="Cosa vuoi ascoltare?" aria-label="Cerca brani, artisti, album" enterkeyhint="search" autocomplete="off"><button type="button" id="searchClear" aria-label="Svuota la ricerca" hidden>${ic('close')}</button></form>
+    <p id="searchStatus" class="visually-hidden" role="status" aria-atomic="true"></p>
     <div id="res"></div>`;
   $('#sByLyr')?.addEventListener('click', () => LyrTools.searchByLineDialog());
-  let t;
+  let t, searchRun = 0;
   const q = $('#q'); q.value = sessionStorage.getItem('armony:q') || '';
+  const res = $('#res'), status = $('#searchStatus'), clear = $('#searchClear');
   if (searchFocus || (!NATIVE && matchMedia('(pointer:fine)').matches)) q.focus();
   searchFocus = false;
   const L1 = r => arr(r?.albumList2?.album)[0];
   const tile = (label, attrs, k) => `<a class="htile" ${attrs} data-k="${esc(k)}" style="--th:${tileColor(label)}" ${attrs.startsWith('href') ? '' : 'role="link" tabindex="0"'}><b>${esc(label)}</b><span class="ht-art"></span></a>`;
   // aprire o ascoltare un risultato salva la ricerca fra le recenti
-  $('#res').addEventListener('click', e => {
+  res.addEventListener('click', e => {
     if (q.value.trim().length >= 2 && e.target.closest('[data-act="album"],[data-act="artist"],[data-act="play"],[data-act="playalb"],[data-act="artistall"]')) recentQ.add(q.value);
   }, true);
   const browse = async () => {
     const rq = recentQ.get();
     const fixed = [['Aggiunti di recente', 'newest', 'newest'], ['Più ascoltati', 'frequent', 'frequent'], ['Preferiti', 'starred', null], ['A caso', 'random', 'random']];
-    $('#res').innerHTML = `${rq.length ? `<div class="hsec"><h2>Ricerche recenti</h2></div><div class="hrecent">${rq.map(x => `<span class="hrq"><button class="hrq-t" data-q="${esc(x)}">${ic('search')}<span>${esc(x)}</span></button><button class="hrq-x" data-rm="${esc(x)}" aria-label="Togli ${esc(x)} dalle ricerche recenti">${ic('close')}</button></span>`).join('')}</div>` : ''}
+    res.innerHTML = `${rq.length ? `<div class="hsec"><h2>Ricerche recenti</h2></div><div class="hrecent">${rq.map(x => `<span class="hrq"><button class="hrq-t" data-q="${esc(x)}">${ic('search')}<span>${esc(x)}</span></button><button class="hrq-x" data-rm="${esc(x)}" aria-label="Togli ${esc(x)} dalle ricerche recenti">${ic('close')}</button></span>`).join('')}</div>` : ''}
       <div class="hsec"><h2>Sfoglia tutto</h2></div><div class="htiles" id="tiles">${fixed.map(([l, k, sort]) => tile(l, sort ? `data-act="showall" data-sort="${sort}"` : 'href="#/preferiti"', k)).join('')}</div>`;
-    $('#res').querySelectorAll('[data-q]').forEach(b => b.onclick = () => { q.value = b.dataset.q; run(); });
-    $('#res').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { recentQ.del(b.dataset.rm); browse(); });
+    res.querySelectorAll('[data-q]').forEach(b => b.onclick = e => { q.value = b.dataset.q; if (!e.detail) q.focus({ preventScroll: true }); run(); });
+    res.querySelectorAll('[data-rm]').forEach(b => b.onclick = e => { recentQ.del(b.dataset.rm); if (!e.detail) q.focus({ preventScroll: true }); browse(); });
     // copertine dei riquadri fissi, poi generi e decenni con almeno un album
-    const cover = (k, al) => { const el = [...$$('#tiles .htile')].find(x => x.dataset.k === k)?.querySelector('.ht-art'); if (el && al?.coverArt) el.innerHTML = imgTag(al.coverArt, 200); };
+    const tiles = res.querySelector('#tiles');
+    const cover = (k, al) => { const el = [...tiles.children].find(x => x.dataset.k === k)?.querySelector('.ht-art'); if (tiles.isConnected && el && al?.coverArt) el.innerHTML = imgTag(al.coverArt, 200); };
     fixed.forEach(([, k]) => api('getAlbumList2', { type: k, size: 1 }).then(r => cover(k, L1(r))).catch(() => {}));
     const [gs, ...decs] = await Promise.all([api('getGenres').catch(() => null),
       ...[1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020].map(y => api('getAlbumList2', { type: 'byYear', fromYear: y, toYear: y + 9, size: 1 }).then(r => [y, L1(r)]).catch(() => [y, null]))]);
-    if (stale(n) || q.value.trim().length >= 2 || !$('#tiles')) return;
+    if (stale(n) || q.value.trim().length >= 2 || !tiles.isConnected) return;
     const genres = arr(gs?.genres?.genre).filter(g => g.albumCount).sort((a, b) => b.songCount - a.songCount).slice(0, 16);
-    $('#tiles').insertAdjacentHTML('beforeend', genres.map(g => tile(g.value, `href="#/genere/${encodeURIComponent(g.value)}"`, 'g:' + g.value)).join('')
+    tiles.insertAdjacentHTML('beforeend', genres.map(g => tile(g.value, `href="#/genere/${encodeURIComponent(g.value)}"`, 'g:' + g.value)).join('')
       + decs.filter(([, a]) => a).map(([y]) => tile(`Anni ${String(y).slice(2)}`, `href="#/decennio/${y}"`, 'd:' + y)).join(''));
     decs.forEach(([y, a]) => cover('d:' + y, a));
     genres.forEach(g => api('getAlbumList2', { type: 'byGenre', genre: g.value, size: 1 }).then(r => cover('g:' + g.value, L1(r))).catch(() => {}));
   };
   const run = async () => {
+    if (stale(n)) return;
+    const request = ++searchRun;
     const v = q.value.trim(); sessionStorage.setItem('armony:q', v);
-    if (v.length < 2) return browse();
+    clear.hidden = !q.value;
+    status.textContent = '';
+    if (v.length < 2) { res.removeAttribute('aria-busy'); return browse(); }
+    const isCurrent = () => request === searchRun && q.value.trim() === v && !stale(n);
+    res.setAttribute('aria-busy', 'true');
+    res.innerHTML = `<div class="sk-page" style="margin-top:18px" aria-hidden="true">${SK.row.repeat(6)}</div>`;
     try {
-      if (!$('#res .hres')) $('#res').innerHTML = `<div class="sk-page" style="margin-top:18px">${SK.row.repeat(6)}</div>`;
       const r = (await api('search3', { query: v, songCount: 60, albumCount: 18, artistCount: 12 })).searchResult3;
-      if (q.value.trim() !== v || stale(n)) return;  // nel frattempo si è scritto altro o cambiato pagina
+      if (!isCurrent()) return;
       const ar = arr(r.artist), al = arr(r.album), so = arr(r.song).map(x => norm(x)), V = cleanTxt(v);
-      if (!ar.length && !al.length && !so.length) {
-        $('#res').innerHTML = `<div class="empty hres"><h3>Nessun risultato in libreria per "${esc(v)}"</h3><p>Controlla YouTube Music qui sotto per ascoltare subito, oppure cerca online.</p>
-          <a class="btn primary" href="#/scarica/cerca/${encodeURIComponent(v)}">${ic('down')} Cerca "${esc(v)}" online</a></div><div id="ytmRes"></div><div id="catRes"></div><div id="netRes"></div>`;
+      const count = ar.length + al.length + so.length;
+      if (!count) {
+        status.textContent = 'Nessun risultato in libreria.';
+        res.innerHTML = `<div class="empty hres"><h3>Nessun risultato in libreria per «${esc(v)}»</h3><p>Prova con un altro titolo, artista o album.</p>
+          ${Local.on() || (S.dl.url && can('download')) ? `<a class="btn primary" href="#/scarica/cerca/${encodeURIComponent(v)}">${ic('down')} Cerca online</a>` : ''}</div><div id="ytmRes"></div><div id="catRes"></div><div id="netRes"></div>`;
         if (typeof Fonti !== 'undefined') Fonti.search(v, n, q);
-        catSearch(v, n, q); return netSearch(v, n, q);
+        catSearch(v, n, q); netSearch(v, n, q);
+        return;
       }
+      status.textContent = count === 1 ? 'Un risultato in libreria.' : `${count} risultati in libreria.`;
       // risultato migliore: l'artista se il nome coincide con la ricerca, altrimenti il primo album, altrimenti il primo brano
-      const bestA = ar.find(a => cleanTxt(a.name) === V) || (ar[0] && cleanTxt(ar[0].name).startsWith(V) ? ar[0] : null);
+      const bestA = ar.find(a => cleanTxt(a.name) === V) || (ar[0] && (cleanTxt(ar[0].name).startsWith(V) || (!al.length && !so.length)) ? ar[0] : null);
       const best = bestA ? { kind: 'Artista', name: bestA.name, img: imgTag(bestA.coverArt, 200), round: true, open: `data-act="artist" data-id="${esc(bestA.id)}"`, play: `data-act="artistall" data-id="${esc(bestA.id)}"` }
         : al[0] ? { kind: 'Album', name: al[0].name, sub: al[0].artist, img: imgTag(al[0].coverArt, 200), open: `data-act="album" data-id="${esc(al[0].id)}"`, play: `data-act="playalb" data-id="${esc(al[0].id)}"` }
-        : { kind: 'Brano', name: so[0].title, sub: so[0].artist, img: imgTag(so[0].coverArt, 200, so[0].serverId), open: 'data-act="play" data-i="0"', play: 'data-act="play" data-i="0"' };
+        : { kind: 'Brano', name: so[0].title, sub: so[0].artist, img: imgTag(so[0].coverArt, 200, so[0].serverId), play: 'data-act="play" data-i="0"' };
       const top = so.slice(0, 4);
-      $('#res').innerHTML = `<div class="hres"><div class="hbest-wrap">
+      res.innerHTML = `<div class="hres"><div class="hbest-wrap">
         <section><div class="hsec"><h2>Risultato migliore</h2></div>
-          <div class="hbest" ${best.open} role="link" tabindex="0"><span class="hbest-art ${best.round ? 'round' : ''}">${best.img}</span>
-            <b>${esc(best.name)}</b><span class="hbest-meta">${best.sub ? `${esc(best.sub)} · ` : ''}<span class="hbest-kind">${best.kind}</span></span>
-            <button class="hbest-play" ${best.play} aria-label="Riproduci ${esc(best.name)}">${ic('play', true)}</button></div></section>
+          <div class="hbest"><span class="hbest-art ${best.round ? 'round' : ''}">${best.img}</span>
+            <button type="button" class="hbest-open" ${best.open || best.play} aria-label="${best.open ? 'Apri' : 'Riproduci'} ${esc(best.name)}"><b>${esc(best.name)}</b></button>
+            <span class="hbest-meta">${best.sub ? `${esc(best.sub)} · ` : ''}<span class="hbest-kind">${best.kind}</span></span>
+            ${best.open ? `<button type="button" class="hbest-play" ${best.play} aria-label="Riproduci ${esc(best.name)}">${ic('play', true)}</button>` : `<span class="hbest-play" aria-hidden="true">${ic('play', true)}</span>`}</div></section>
         ${top.length ? `<section class="hbest-songs"><div class="hsec"><h2>Brani</h2>${so.length > 4 ? `<button class="hsec-more" id="allSongs">Mostra tutti (${so.length})</button>` : ''}</div><div id="songsBox">${songList(top)}</div></section>` : ''}
         </div>
         ${ar.length ? `<div class="hsec"><h2>Artisti</h2></div><div class="hgrid shelf">${ar.map(lArtistCard).join('')}</div>` : ''}
         ${al.length ? `<div class="hsec"><h2>Album</h2></div>${albumGrid(al, { strip: true })}` : ''}<div id="plRes"></div><div id="ytmRes"></div><div id="catRes"></div><div id="netRes"></div></div>`;
       plSearch(V, n, q, v); if (typeof Fonti !== 'undefined') Fonti.search(v, n, q); catSearch(v, n, q); netSearch(v, n, q);
-      $('#allSongs')?.addEventListener('click', e => { $('#songsBox').innerHTML = listActions() + songList(so); e.target.remove(); $('#res .hbest-wrap').classList.add('open'); });
-    } catch (e) { $('#res').innerHTML = `<p class="sub">${esc(e.message)}</p>`; }
+      $('#allSongs')?.addEventListener('click', e => {
+        const box = $('#songsBox'), hadFocus = document.activeElement === e.currentTarget;
+        box.innerHTML = listActions() + songList(so);
+        e.currentTarget.remove(); res.querySelector('.hbest-wrap').classList.add('open');
+        if (hadFocus) box.querySelector('.song-play').focus();
+      });
+    } catch (e) {
+      if (!isCurrent()) return;
+      status.textContent = 'Ricerca non riuscita. Puoi riprovare.';
+      res.innerHTML = `<div class="empty hres"><h3>Ricerca non riuscita</h3><p>${esc(e.message)}</p><button type="button" class="btn">Riprova</button></div>`;
+      res.querySelector('button').onclick = e => { if (!e.detail) q.focus({ preventScroll: true }); run(); };
+    } finally { if (isCurrent()) res.removeAttribute('aria-busy'); }
   };
-  q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 260); });
-  q.addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(t); run(); } });
+  q.addEventListener('input', () => { clear.hidden = !q.value; clearTimeout(t); t = setTimeout(run, 260); });
+  q.form.addEventListener('submit', e => { e.preventDefault(); clearTimeout(t); run(); });
+  clear.addEventListener('click', () => { clearTimeout(t); q.value = ''; q.focus({ preventScroll: true }); run(); });
   run();
 }
 // le playlist (tue, collaborative e pubbliche) col nome che contiene la ricerca, come su Spotify
@@ -4903,7 +4939,8 @@ document.addEventListener('contextmenu', e => {
     return menu(groupItems(() => albumTracks(aid, sid), [['album', 'Apri l\'album', go('#/album/' + encodeURIComponent(aid))]],
       [srv(sid)?.local || !can('condividi') ? null : ['share', 'Condividi un link', () => shareItem(aid, name, sid)]].filter(Boolean)), `<b>${esc(name)}</b><small>Album</small>`);
   }
-  const art = e.target.closest('[data-act="artist"][data-id], .lcard[href^="#/artista/"], .hquick-item[href^="#/artista/"]');
+  const art = e.target.closest('[data-act="artist"][data-id], .lcard[href^="#/artista/"], .hquick-item[href^="#/artista/"]')
+    || e.target.closest('.hbest')?.querySelector('.hbest-open[data-act="artist"]');
   if (art) {
     const artHrefId = art.getAttribute?.('href')?.match(/^#\/artista\/([^/?#]+)/)?.[1];
     const id = art.dataset.id || (artHrefId ? decodeURIComponent(artHrefId) : '');
@@ -5449,7 +5486,10 @@ async function refreshApk() {
        <div class="row" style="margin-bottom:var(--s5)">
          <a class="btn primary" href="${esc(deskUrl('armony-desktop.exe'))}">${ic('down')} Scarica per Windows (.exe)</a>
          <a class="btn" href="${esc(deskUrl('armony-desktop.AppImage'))}">${ic('down')} Scarica per Linux (.AppImage)</a>
-       </div>` : '');
+         <a class="btn" href="${esc(deskUrl('armony-desktop.deb'))}">${ic('down')} Scarica per Debian / Ubuntu (.deb)</a>
+       </div>
+       <h3 style="margin:0 0 var(--s1)">App web per iPhone, iPad e Mac</h3>
+       <p class="sub">Apri l’indirizzo HTTPS del tuo server in Safari. Su iPhone e iPad, scegli <b>Condividi → Aggiungi alla schermata Home</b> e attiva <b>Apri come app web</b> quando disponibile. Su macOS Sonoma o successivo, scegli <b>File → Aggiungi al Dock</b>.</p>` : '');
   box.innerHTML = `${dkBlock}
     <h3 style="margin:0 0 var(--s1)">${window.ARMONY_APP ? 'Passala a un amico' : 'App Android'}</h3>
     <p class="sub">${window.ARMONY_APP ? 'Fagli inquadrare il codice: scarica l\'ultima versione dell\'app.' : `L'app per Android${a?.version ? ` (ultima versione: <b>${esc(a.version)}</b>)` : ''}: musica a schermo spento, comandi nella notifica, anche senza server. Il link porta sempre all'ultima versione.`}</p>
@@ -6682,7 +6722,7 @@ const Sel = {
 };
 view.addEventListener('click', e => {
   const row = e.target.closest('.song[data-i]'); if (!row || !view.contains(row)) return;
-  const btn = e.target.closest('button, a, [data-act]'); if (btn && btn !== row) return;  // cuore, ⋯, link: le loro azioni
+  const btn = e.target.closest('button:not(.song-play), a, [data-act]'); if (btn && btn !== row) return;  // cuore, ⋯, link: le loro azioni
   if (!(e.ctrlKey || e.metaKey || e.shiftKey || Sel.on())) return;
   const lst = row.closest('.songs[data-l]'); if (!lst) return;
   e.stopPropagation(); e.preventDefault();
@@ -7157,7 +7197,11 @@ const Phone = {
     }, { passive: true });
   },
   editable: el => !!el?.matches?.('input:not([type=range],[type=checkbox],[type=radio],[type=file],[type=button],[type=submit]),textarea,[contenteditable=""],[contenteditable=true]'),
-  kb(on) { document.documentElement.toggleAttribute('data-kb', on); if (on) this.mini(false); },
+  kb(on) {
+    document.documentElement.toggleAttribute('data-kb', on);
+    $('#player').inert = on;
+    if (on) this.mini(false);
+  },
   mini(on) { document.documentElement.toggleAttribute('data-mini', on); },
   // tastiera aperta = la pagina si è accorciata mentre si scrive (o l'app dice che c'è); --kb è lo spazio
   // da lasciare in fondo quando la tastiera copre la pagina invece di accorciarla
@@ -7783,7 +7827,7 @@ function wirePlayer() {
   addEventListener('keydown', e => {
     if (e.target.closest('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey || $('dialog[open]')) return;
     const k = e.key;
-    if (k === ' ') { e.preventDefault(); ctlToggle(); }
+    if (k === ' ' && !e.target.closest('button, summary')) { e.preventDefault(); ctlToggle(); }
     else if (k === 'ArrowRight' && e.shiftKey) ctlNext(false);
     else if (k === 'ArrowLeft' && e.shiftKey) ctlPrev();
     else if (k === 'ArrowRight') ctlSeek(playPos() + 10);

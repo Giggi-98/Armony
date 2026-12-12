@@ -1,5 +1,7 @@
 # Linee guida di progetto — Armony
 
+@../AGENTS.md
+
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 
 **Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
@@ -138,7 +140,7 @@ Transform tasks into verifiable goals:
 - "Refactor X" → "Same behaviour before and after, checked the same way"
 
 Le verifiche disponibili:
-- tutto, con più server veri: `sudo python3 deploy/collaudo.py` (circa 15 minuti, quattro server
+- tutto, con più server veri: `python3 deploy/collaudo.py` con accesso a Docker (circa 15 minuti, quattro server
   isolati: federazione, canale, collaboratori, mappa, trasferimento, guardiano). **Prima di ogni tag**;
   `--tieni` lascia accesi i server per guardarli, `--pulisci` li toglie;
 - server: `python3 -m py_compile server/app.py`, poi `curl` sulle rotte

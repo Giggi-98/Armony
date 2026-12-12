@@ -65,7 +65,20 @@ Il manuale completo, in italiano semplice, è [`LEGGIMI.md`](LEGGIMI.md).
 
 ---
 
-## Installazione da zero
+## Installa Armony sul tuo dispositivo
+
+| Sistema | Installazione |
+|---|---|
+| Android | Scarica [l’APK](https://github.com/Giggi-98/Armony/releases/latest/download/armony.apk) e aprilo. |
+| Windows 64 bit | Esegui [l’installer](https://github.com/Giggi-98/Armony/releases/latest/download/armony-desktop.exe). La versione portatile è nelle [release](https://github.com/Giggi-98/Armony/releases/latest). |
+| Linux x86-64 | Scarica l’[AppImage](https://github.com/Giggi-98/Armony/releases/latest/download/armony-desktop.AppImage), rendila eseguibile e aprila. Su Debian e Ubuntu puoi installare il [pacchetto .deb](https://github.com/Giggi-98/Armony/releases/latest/download/armony-desktop.deb). |
+| iPhone e iPad | In Safari apri l’indirizzo HTTPS del server. Seleziona **Condividi → Aggiungi alla schermata Home**, quindi attiva **Apri come app web** quando disponibile. [iPhone](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/ios) · [iPad](https://support.apple.com/en-ca/guide/ipad/ipad8f1f7a29/ipados) |
+| macOS Sonoma o successivo | In Safari apri l’indirizzo HTTPS del server e scegli **File → Aggiungi al Dock**. [Guida Apple](https://support.apple.com/en-us/104996) |
+| Altri dispositivi | Apri l’indirizzo HTTPS del server nel browser. Se il browser offre **Installa app**, puoi aggiungerla alle tue app. |
+
+Per collegare un’app nativa, inserisci l’indirizzo del tuo server al primo avvio. Il ponte per accedere agli account Spotify e YouTube Music è disponibile nell’app Desktop per Windows e Linux.
+
+## Installa il server
 
 Serve un computer **Linux** sempre acceso (Raspberry Pi 4/5, NAS, vecchio PC, VPS). Su Mac o Windows leggi la nota in fondo.
 

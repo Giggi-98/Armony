@@ -10,7 +10,7 @@
 <title>Armony</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&family=Figtree:wght@400..800&display=swap" rel="stylesheet">
@@ -35,6 +35,7 @@
   --sat:max(env(safe-area-inset-top,0px),var(--safe-area-inset-top,0px),var(--nat-sat,0px));
   --sab:max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px),var(--nat-sab,0px));
   --player-h:84px;--side-w:224px;
+  --player-space:var(--player-m,calc(var(--player-h) + var(--sab)));
   /* movimento: risponde a un gesto, non decora (docs/EVOLUZIONE.md §3b) */
   --ease:cubic-bezier(.2,.8,.2,1);--ease-out:cubic-bezier(.23,1,.32,1);--t-tap:120ms;--t-move:240ms;--t-scene:420ms;
   box-sizing:border-box;padding-top:var(--sat);
@@ -47,7 +48,7 @@
   --accent:#f4a63c;--accent-text:#f4a63c;--accent-soft:#433729;--on-accent:#191c38;--sage:#86c2ab;--danger:#ef7b6c;--line:#2f335e;
   --shadow-art:0 14px 28px -14px rgb(0 0 0 / .7);--shadow-float:0 20px 44px -16px rgb(0 0 0 / .65)}
 *,*::before,*::after{box-sizing:inherit}
-html{height:100%;scroll-padding-top:var(--sat);-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;overscroll-behavior-y:none;scrollbar-color:var(--surface2) transparent}
+html{height:100%;scroll-padding-top:calc(var(--sat) + var(--scroll-header,0px) + var(--s2));scroll-padding-bottom:calc(var(--player-space) + var(--s2));-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;overscroll-behavior-y:none;scrollbar-color:var(--surface2) transparent}
 body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body);-webkit-font-smoothing:antialiased;font-optical-sizing:auto}
 button,input,select,textarea{font:inherit;color:inherit}
 /* sotto i 16 px iOS ingrandisce la pagina quando si scrive in un campo */
@@ -60,12 +61,14 @@ input,textarea{caret-color:var(--accent)}
 /* --accent riempie (pulsanti, barre); --accent-text è l'ambra come testo: nel tema chiaro più scura per restare AA */
 a{color:var(--accent-text)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-s)}
+.visually-hidden,.skip-view:not(:focus){position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip-view{position:fixed;top:calc(var(--sat) + var(--s3));left:var(--s4);z-index:90;padding:var(--s2) var(--s4);border-radius:var(--r-m);background:var(--surface);color:var(--ink)}
 img{max-width:100%;display:block}
 /* hidden vince su ogni display dei componenti (.stack, .btn, .seg…): senza, un campo "nascosto" resta a schermo */
 [hidden]{display:none!important}
 audio{display:none}
 
-.app{display:grid;grid-template-columns:var(--side-w) 1fr;min-height:100vh;min-height:100dvh;padding-bottom:calc(var(--player-h) + var(--sab))}
+.app{display:grid;grid-template-columns:var(--side-w) 1fr;min-height:100vh;min-height:100dvh;padding-bottom:max(var(--player-space),calc(var(--player-h) + var(--sab)))}
 aside{z-index:1;position:sticky;top:var(--sat);height:calc(100vh - var(--player-h));height:calc(100dvh - var(--player-h) - var(--sab));padding:22px 14px;display:flex;flex-direction:column;gap:16px;border-right:1px solid var(--line);overflow-y:auto}
 .brand{display:flex;align-items:center;gap:10px;padding:0 8px;font:800 1.6rem/1 var(--brand);letter-spacing:-.03em;color:var(--ink);text-decoration:none}
 .brand i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle,var(--bg) 0 3px,var(--accent) 4px 9px,var(--ink) 10px);flex:none}
@@ -196,6 +199,7 @@ label.check small{display:block;color:var(--muted)}
 .song.noart{grid-template-columns:34px minmax(0,1fr) auto auto}
 .song.noart .thumb{display:none}
 .song .t{min-width:0}
+.song-play{min-height:var(--hit);padding:0;border:0;background:none;text-align:start;cursor:pointer}
 .song .t b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song .t small{display:block;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .song .d{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.9rem}
@@ -618,10 +622,13 @@ dialog.qrscan{width:min(420px,94vw)}
 .hsearch{position:sticky;top:calc(var(--sat) + var(--s2));z-index:5;display:flex;align-items:center;gap:var(--s3);height:52px;padding:0 var(--s4);
   border-radius:99px;background:var(--surface);border:1.5px solid var(--line);box-shadow:var(--shadow-art);margin-bottom:var(--s2);transition:border-color var(--t-tap) ease}
 .hsearch:focus-within{border-color:var(--accent);box-shadow:var(--shadow-art),0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.hsearch label{display:flex;align-items:center;align-self:stretch;cursor:text}
 .hsearch svg{width:22px;height:22px;color:var(--muted);flex:none}
 .hsearch input[type=search],.hsearch input[type=search]:focus{flex:1;min-width:0;border:0;border-radius:0;background:none;outline:0;box-shadow:none;color:var(--ink);font:600 16px var(--body);height:100%;padding:0}
-.hsearch input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;width:20px;height:20px;cursor:pointer;background:var(--muted);
-  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") center/18px no-repeat}
+.hsearch input[type=search]::-webkit-search-cancel-button{display:none}
+#searchClear{display:grid;place-items:center;flex:none;width:44px;height:44px;margin-inline-end:calc(-1 * var(--s2));padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
+#searchClear svg{width:18px;height:18px}
+@media (hover:hover) and (pointer:fine){#searchClear:hover{background:var(--surface2)}}
 @media (min-width:861px){.hsearch{position:static;max-width:560px;height:56px}.hsearch input[type=search]{font-size:1.05rem}}
 .hrecent{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .hrq{display:inline-flex;align-items:center;border-radius:99px;background:var(--surface);border:1px solid var(--line);max-width:100%}
@@ -631,6 +638,8 @@ dialog.qrscan{width:min(420px,94vw)}
 .hrq-t svg{width:16px;height:16px;color:var(--muted);flex:none}
 .hrq-x{padding:0 var(--s3) 0 var(--s2);color:var(--muted)!important}
 .hrq-x svg{width:14px;height:14px}
+@media (pointer:coarse){.hrq button{min-height:44px}.hrq-x{min-width:44px;justify-content:center;padding:0}}
+@media (max-width:860px){:root[data-r="cerca"]{--scroll-header:calc(52px + var(--s2))}}
 .htiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}
 @media (min-width:861px){.htiles{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:var(--s4)}}
 .htile{position:relative;overflow:hidden;aspect-ratio:16/10;border-radius:var(--r-m);background:var(--th);color:#fff;text-decoration:none;cursor:pointer;padding:var(--s3) var(--s4)}
@@ -648,13 +657,25 @@ dialog.qrscan{width:min(420px,94vw)}
 .hbest-art{width:92px;height:92px;border-radius:var(--r-s);overflow:hidden;background:var(--surface2);box-shadow:var(--shadow-art);margin-bottom:var(--s3)}
 .hbest-art.round{border-radius:50%}
 .hbest-art img{width:100%;height:100%;object-fit:cover}
-.hbest>b{font:800 clamp(1.7rem,3vw,2.2rem)/1.05 var(--display);letter-spacing:-.025em;overflow-wrap:anywhere;padding-right:64px}
+.hbest-open{padding:0 64px 0 0;border:0;background:none;font:800 clamp(1.7rem,3vw,2.2rem)/1.05 var(--display);letter-spacing:-.025em;overflow-wrap:anywhere;text-align:start;cursor:pointer}
+.hbest-open::after{content:"";position:absolute;inset:0}
+.hbest:has(.hbest-open:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.hbest-open:focus-visible{outline:none}
 .hbest-meta{color:var(--muted);font-size:.9rem}
 .hbest-kind{display:inline-block;font-weight:700;color:var(--ink);background:var(--surface2);border-radius:99px;padding:2px 10px;font-size:.78rem}
 .hbest-play{position:absolute;right:var(--s5);bottom:var(--s5);width:52px;height:52px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent);
   display:grid;place-items:center;cursor:pointer;box-shadow:0 8px 18px -8px rgb(0 0 0 / .55);transition:transform var(--t-tap) var(--ease-out)}
+button.hbest-play{z-index:1}
+span.hbest-play{pointer-events:none}
 .hbest-play svg{width:22px;height:22px}
 .hbest-play:active{transform:scale(.94)}
+@media (max-width:600px){
+  .hbest{display:grid;grid-template-columns:56px minmax(0,1fr) 44px;align-items:center;column-gap:var(--s3);padding:var(--s3)}
+  .hbest-art{grid-column:1;grid-row:1 / 3;width:56px;height:56px;margin:0}
+  .hbest-open{grid-column:2;align-self:end;padding:0;font-size:1.15rem;line-height:1.2;text-wrap:balance}
+  .hbest-meta{grid-column:2;align-self:start;overflow-wrap:anywhere;font-size:.8rem}
+  .hbest-play{position:relative;grid-column:3;grid-row:1 / 3;right:auto;bottom:auto;width:44px;height:44px}
+}
 .hres.empty{margin-top:var(--s5)}
 .hres.empty .btn{margin-top:var(--s3)}
 @media (hover:hover) and (pointer:fine){
@@ -666,7 +687,8 @@ dialog.qrscan{width:min(420px,94vw)}
   .hbanner:is(a):hover{border-color:var(--muted)}
   .hrq button:hover{color:var(--accent-text)}
   .htile:hover .ht-art{transform:rotate(25deg) scale(1.06)}
-  .hbest:hover,  .hbest:hover .hbest-play{transform:scale(1.05)}
+  .hbest:hover{background:var(--surface2)}
+  button.hbest-play:hover{transform:scale(1.05)}
 }
 @media (prefers-reduced-motion:reduce){.qk-play,.hmix-art,.ht-art,.hbest-play{transition:none}}
 /* === fine H === */
@@ -1207,6 +1229,7 @@ dialog video{width:100%;border-radius:10px;background:#000}
    della tastiera se la pagina non si accorcia da sola (--kb) */
 .player{transition:transform var(--t-move) var(--ease-out)}
 :root[data-kb] .player{transform:translateY(calc(100% + 16px));pointer-events:none}
+:root[data-kb]{scroll-padding-bottom:calc(var(--kb,0px) + var(--s2))}
 :root[data-kb] .app{padding-bottom:calc(var(--kb,0px) + var(--s6))}
 :root[data-kb] .toast{bottom:calc(var(--kb,0px) + var(--s4))}
 .fly{position:fixed;z-index:80;width:12px;height:12px;pointer-events:none}
@@ -1337,7 +1360,8 @@ kbd{border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:.85em
   .extra .icon-btn,.extra input[type=range]{display:none}
   .tabbar{grid-area:tabs;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:var(--s1) calc(-1 * var(--s2)) 0;padding-bottom:calc(var(--sab) + var(--s1));background:linear-gradient(transparent,var(--bg) 30%)}
   .tabbar a,.tabbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;padding:4px 0;border:0;background:none;color:var(--muted);font-size:.7rem;font-weight:500;text-decoration:none;cursor:pointer;position:relative}
-  .tabbar svg{width:24px;height:24px}
+  .tabbar svg{width:24px;height:24px;flex:none}
+  .tabbar a>span{max-inline-size:100%;overflow-wrap:anywhere;text-align:center}
   .tabbar .on{color:var(--ink);font-weight:700}
   .tabbar .dot{top:6px;right:calc(50% - 18px)}
   #bQueueM{display:none}
@@ -2184,6 +2208,7 @@ dialog.notifpop::backdrop{background:transparent}
 <link rel="stylesheet" href="temi.css">
 </head>
 <body>
+<a class="skip-view" id="skipView" href="#view">Vai al contenuto</a>
 <div id="glow" aria-hidden="true"></div>
 <div id="edgeLight" aria-hidden="true"></div>
 <div class="app">
@@ -2193,7 +2218,7 @@ dialog.notifpop::backdrop{background:transparent}
       <a class="brand" href="#/home"><i></i>armony</a>
       <button class="icon-btn desk-only" id="sideFold" title="Comprimi o espandi barra laterale (Ctrl+B)" aria-label="Comprimi o espandi barra laterale"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
     </div>
-    <nav id="nav"></nav>
+    <nav id="nav" aria-label="Sezioni principali"></nav>
     <div id="sidePres" hidden></div>
     <div id="sidePl"></div>
     <div class="side-foot desk-only">

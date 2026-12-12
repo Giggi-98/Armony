@@ -78,10 +78,12 @@ h2 {
   gap: 8px;
 }
 
-.field span {
+.field label {
   font-size: 0.86rem;
   font-weight: 600;
 }
+
+.field small { color: var(--muted); overflow-wrap: anywhere; }
 
 .field input {
   width: 100%;
@@ -90,7 +92,7 @@ h2 {
   border: 1px solid var(--line);
   background: var(--bg);
   color: var(--txt);
-  font-size: 0.94rem;
+  font-size: 1rem;
   outline: none;
 }
 
@@ -99,8 +101,11 @@ h2 {
   box-shadow: 0 0 0 3px rgba(91, 124, 255, 0.22);
 }
 
+.field input[aria-invalid="true"] { border-color: var(--err); }
+
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 14px;
 }
@@ -116,17 +121,21 @@ h2 {
   cursor: pointer;
 }
 
-.btn:hover { background: #202840; }
+.btn:focus-visible, .check input:focus-visible { outline: 2px solid var(--accent2); outline-offset: 3px; }
 .btn:disabled { opacity: 0.55; cursor: default; }
-.btn.primary { background: var(--accent); border-color: transparent; color: #fff; }
-.btn.primary:hover { filter: brightness(1.08); }
+.btn.primary { background: var(--accent); border-color: transparent; color: #071126; }
 .btn.sm { padding: 6px 10px; font-size: 0.8rem; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(:disabled):hover { background: #202840; }
+  .btn.primary:not(:disabled):hover { background: var(--accent); filter: brightness(1.08); }
+}
 
 .status {
   margin: 12px 0 0;
   min-height: 1.2em;
   font-size: 0.86rem;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .status.ok { color: var(--ok); }
 .status.err { color: var(--err); }
@@ -190,4 +199,10 @@ h2 {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
+}
+
+@media (max-width: 420px) {
+  .shell { padding: 22px 16px; }
+  .recent-item { flex-wrap: wrap; }
+  .recent-meta { flex: 1 1 100%; }
 }

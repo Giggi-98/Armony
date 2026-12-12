@@ -18,15 +18,18 @@
     </header>
 
     <section class="card">
-      <label class="field">
-        <span>Indirizzo del tuo server Armony</span>
-        <input type="url" id="urlInput" placeholder="https://armony.tuodominio.it oppure http://192.168.1.50:8080" autocomplete="url" spellcheck="false">
-      </label>
-      <div class="actions">
-        <button type="button" class="btn primary" id="connectBtn">Connetti al server</button>
-        <button type="button" class="btn" id="testBtn">Verifica</button>
-      </div>
-      <p class="status" id="statusMsg" role="status" aria-live="polite"></p>
+      <form id="serverForm">
+        <div class="field">
+          <label for="urlInput">Indirizzo del tuo server Armony</label>
+          <input type="text" inputmode="url" id="urlInput" aria-describedby="urlHint" autocomplete="url" spellcheck="false">
+          <small id="urlHint">Per esempio https://armony.tuodominio.it o http://192.168.1.50:8080.</small>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn primary" id="connectBtn">Connetti al server</button>
+          <button type="button" class="btn" id="testBtn">Verifica</button>
+        </div>
+      </form>
+      <p class="status" id="statusMsg" role="status" aria-atomic="true"></p>
     </section>
 
     <section class="card" id="recentCard" hidden>

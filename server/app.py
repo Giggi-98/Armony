@@ -107,7 +107,8 @@ Armony - server di supporto.
   /api/ytm/*            catalogo aperto YouTube Music, streaming audio HTTP Range con cache LRU e account YTM
                         per utente cifrato (ytmusic.py, capacità "ytm"): /api/ytm/salva col permesso "download"
   /api/spotify/*, /api/ext/playlists   sincronizzazione dati Spotify (my_spotify_data.zip + storico, link pubblico
-                        auto-sync, OAuth PKCE opzionale) e playlist esterne unificate (spotify.py, "spotifysync")
+                        auto-sync, OAuth PKCE opzionale) e playlist esterne (spotify.py, "spotifysync"). La route /sync-desktop
+                        aggiorna una sola lista collegata e /scarica accoda tutti i mancanti o un brano specifico.
   /api/testi, /api/testi/cerca   offset sincronia testi, .lrc personalizzati/Tap-to-Sync e ricerca LRCLIB (libreria.py, "testi")
   /api/filtri, /api/filtri/ai    filtri contenuti per utente (Snooze 30gg, Blocklist, Explicit, lista AI in cache server; filtri.py, "filtri")
   /api/audiopro/*        motore audio Pro (audiopro.py, "audiopro"): AutoEq cuffie, SponsorBlock k-anonymity, analisi BPM/Camelot e Smart Reorder armonico
@@ -129,6 +130,7 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -1822,17 +1824,15 @@ def run_job(jid, j):
 
 # brani importati: da evitare se il titolo originale non li nomina
 def run_brano(jid, j):
-    """Un brano da Spotify: metadati dal CSV completati da Deezer, la versione dal pool di scelta.py (YouTube Music,
-    YouTube, SoundCloud, con un punteggio), verificata dopo lo scaricamento; tag scritti con mutagen, file nella cartella
-    dell'album, origine e conversione scritte nel file."""
+    """Scarica e verifica un brano importato, provando YouTube Music, YouTube e SoundCloud in quest'ordine."""
     jupdate(jid, status="metadati")
     m = j["track"]
+    user = jobs[jid].get("by")
     try:
         m = metadati.arricchisci(m)
     except Exception as e:  # noqa: BLE001 — senza Deezer bastano i dati del CSV
-        diagnosi.avviso("import", f"metadati da Deezer non disponibili per «{m.get('title')}»: {e}", user=jobs[jid].get("by"))
+        diagnosi.avviso("import", f"metadati da Deezer non disponibili per «{m.get('title')}»: {e}", user=user)
     artists, title = m.get("artists") or [], m.get("title") or ""
-    tmp = os.path.join("/tmp/armony-dl", jid)
     q, fmt = scelta.query(m), j.get("format") or "m4a"
     attese = jobs[jid].get("attese", 0)
 
@@ -1846,16 +1846,13 @@ def run_brano(jid, j):
             jupdate(jid, progress=100, status="conversione")
 
     def aspetta():
-        # YouTube in pausa: il brano torna in coda alla fine della pausa (al massimo 8 volte, circa 4 ore)
-        shutil.rmtree(tmp, ignore_errors=True)
+        # Se nessun fallback riesce, il brano può tornare in coda dopo la pausa (al massimo 8 volte).
         jupdate(jid, status="in attesa di YouTube", attese=attese + 1, progress=0)
         with jlock:
             yt["attesa"].append((jid, j))
 
-    def ferma():
-        # YouTube si ferma per mezz'ora per tutti; il brano aspetta invece di accontentarsi di SoundCloud
+    def pausa_youtube():
         yt["pausa"] = max(yt["pausa"], time.time() + 1800)
-        return attese < 8
 
     # già in libreria (scaricato da un'altra importazione, caricato, copiato): niente doppione "(2)"
     try:
@@ -1863,76 +1860,106 @@ def run_brano(jid, j):
             return jupdate(jid, status="completato", progress=100, finished=time.time(), note="già in libreria")
     except Exception:  # noqa: BLE001 — DB di Navidrome illeggibile: si scarica come prima
         pass
-    if time.time() < yt["pausa"] and attese < 8:
-        return aspetta()
-    pool, bloccato, last_err = scelta.cerca(m, presto=True)
-    if bloccato and not [c for c in pool if c["score"] >= scelta.MIN] and ferma():
-        return aspetta()
-    # ─── PERCHÉ una soglia ───
-    # Il migliore dei risultati può non c'entrare ("Door Hinges" → come montare un fermaporta): sotto la soglia
-    # (né titolo, né artista con la durata giusta) un candidato non si usa
-    pool = [c for c in pool if c["score"] >= scelta.MIN]
-    got, orig, why, best = None, None, [], None
-    tentati = 0
-    for c in pool:
-        if tentati >= 3:
-            break
-        shutil.rmtree(tmp, ignore_errors=True)
-        os.makedirs(tmp)
-        jupdate(jid, status="in corso", source=scelta.SRC[c["source"]],
-                scelto=f"{c['title']} ({c.get('channel') or scelta.SRC[c['source']]}, {round(c['duration']) if c.get('duration') else '?'} s)")
-        try:
-            f, o = scelta.scarica(c, fmt, j.get("quality"), tmp, progress, thumb=not m.get("cover"))
-        except Exception as ex:  # noqa: BLE001
-            last_err = str(ex)[:300]
-            if "DRM" in last_err:
-                continue  # protetti, frequenti su SoundCloud: falliscono subito, non contano
-            tentati += 1
-            if c["source"] != "soundcloud" and yt_bloccato(ex):
-                bloccato = True
-                if ferma():
+    vid = m.get("ytm_vid") or ""
+    abbinato = (dict(url=f"https://music.youtube.com/watch?v={vid}", title=title, duration=m.get("duration"),
+                     source="ytmusic", score=scelta.SICURO, flags=[]) if ytmusic.VID_RE.fullmatch(vid) else None)
+    last_err, seen = "", set()
+    chosen = None
+
+    def pools():
+        nonlocal last_err
+        if abbinato and time.time() >= yt["pausa"]:
+            yield [abbinato]
+        for src in scelta.SRC:
+            if jid in jcancel:
+                raise DownloadCancelled()
+            if src != "soundcloud" and time.time() < yt["pausa"]:
+                continue
+            if src == "ytmusic":
+                try:
+                    pool = scelta.cerca_ytmusic(m, user=user)
+                except Exception as e:  # il catalogo può rispondere diversamente dall'estrattore di yt-dlp
+                    last_err, pool = str(e)[:300], []
+                if pool:
+                    yield pool
+                    continue
+            pool, blocked, err = scelta.cerca(m, fonti=(src,), presto=True)
+            last_err = err or last_err
+            if blocked:
+                pausa_youtube()
+            yield pool
+
+    os.makedirs("/tmp/armony-dl", exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"{jid}-", dir="/tmp/armony-dl") as tmp:
+        for pool in pools():
+            tentati = 0
+            for c in pool:
+                if tentati >= 3:
+                    break
+                if jid in jcancel:
+                    raise DownloadCancelled()
+                key = scelta.chiave(c["url"])
+                if c["score"] < scelta.MIN or key in seen:
+                    continue
+                seen.add(key)
+                source = scelta.SRC[c["source"]]
+                jupdate(jid, status="in corso", progress=0, source=source,
+                        scelto=f"{c['title']} ({c.get('channel') or source}, {round(c['duration']) if c.get('duration') else '?'} s)")
+                with tempfile.TemporaryDirectory(dir=tmp) as attempt:
+                    try:
+                        f, orig = scelta.scarica(c, fmt, j.get("quality"), attempt, progress, thumb=not m.get("cover"))
+                    except DownloadCancelled:
+                        raise
+                    except Exception as ex:  # noqa: BLE001
+                        last_err = str(ex)[:300]
+                        if c["source"] != "soundcloud" and yt_bloccato(ex):
+                            pausa_youtube()
+                            break
+                        if "DRM" not in last_err:
+                            tentati += 1
+                        continue
+                    tentati += 1
+                    why, _ = scelta.verifica(f, m)
+                    if c["flags"]:
+                        why.append(f"versione {', '.join(c['flags'])}")
+                    if c["score"] < 3:
+                        why.append(f"somiglianza bassa ({c['score']})")
+                    if chosen is None or len(why) < len(chosen[2]):
+                        got = os.path.join(tmp, str(len(seen)) + os.path.splitext(f)[1])
+                        shutil.move(f, got)
+                        if chosen:
+                            os.remove(chosen[0])
+                        chosen = got, orig, why
+                if chosen and not chosen[2]:
+                    break
+            if chosen and not chosen[2]:
+                break
+        if not chosen:
+            if time.time() < yt["pausa"]:
+                if attese < 8:
                     return aspetta()
-            continue
-        tentati += 1
-        w, _ = scelta.verifica(f, m)
-        w += [f"{c['source'] == 'youtube' and 'video' or 'versione'} {', '.join(c['flags'])}"] if c["flags"] else []
-        if c["score"] < 3:
-            w.append(f"somiglianza bassa ({c['score']})")
-        keep = os.path.join(os.path.dirname(tmp), jid + "-" + str(tentati) + "." + f.rsplit(".", 1)[-1])
-        shutil.move(f, keep)
-        if not w:
-            got, orig, why = keep, o, []
-            break
-        if best is None or len(w) < len(best[2]):
-            best = (keep, o, w)
-    if not got and best:  # nessuno convince del tutto: il meno peggio, segnato "da controllare"
-        got, orig, why = best
-        diagnosi.avviso("import", f"da controllare: «{q}»", "; ".join(why) + f" · {orig.get('url')}", user=jobs[jid].get("by"))
-    for f in os.listdir(os.path.dirname(tmp)):  # gli altri tentativi
-        p = os.path.join(os.path.dirname(tmp), f)
-        if f.startswith(jid + "-") and p != got:
-            os.remove(p)
-    shutil.rmtree(tmp, ignore_errors=True)
-    if not got:
-        if not bloccato:
-            diagnosi.log("info", "import", f"non trovato: {q}", last_err, user=jobs[jid].get("by"))
-        return jupdate(jid, status="errore", finished=time.time(),
-                       error=YT_BLOCCO if bloccato else "Non trovato su YouTube Music, YouTube o SoundCloud" + (f" ({last_err})" if last_err else ""))
-    try:
+                error = YT_BLOCCO
+            else:
+                error = "Non trovato su YouTube Music, YouTube o SoundCloud" + (f" ({last_err})" if last_err else "")
+                diagnosi.log("info", "import", f"non trovato: {q}", last_err, user=user)
+            return jupdate(jid, status="errore", finished=time.time(), error=error)
+        if jid in jcancel:
+            raise DownloadCancelled()
+        got, orig, why = chosen
+        if why:
+            diagnosi.avviso("import", f"da controllare: «{q}»", "; ".join(why) + f" · {orig.get('url')}", user=user)
         metadati.tagga(got, m, pulisci=bool(m.get("cover")))
         scelta.finale(got, orig, why, "importazione")
         base = os.path.join(MUSIC_DIR, clean_segment(j.get("folder"), "Scaricati"))
         dest = metadati.sistema(got, base, m)
         jupdate(jid, status="completato", progress=100, finished=time.time(), path=os.path.relpath(dest, MUSIC_DIR),
-                album=m.get("album"), track_no=m.get("track"), **({"sospetto": why} if why else {}))
+                source=scelta.SRC[orig["src"]], scelto=orig.get("title"), album=m.get("album"), track_no=m.get("track"),
+                **({"sospetto": why} if why else {}))
         lib_arrivo(jobs[jid]["path"], m.get("album"), m.get("albumartist") or (artists or [None])[0], jid)
         label = jobs[jid].get("label")
         attivita(jobs[jid].get("by"), "download", f"ha scaricato «{title}»" + (f" di {artists[0]}" if artists else ""),
                  {"album": m["album"], "artist": m.get("albumartist") or (artists or [None])[0]} if m.get("album") else None,
                  merge=jobs[jid].get("batch") or "dl", many="ha scaricato {n} brani" + (f" di «{label}»" if label else ""))
-    finally:
-        if os.path.exists(got):
-            os.remove(got)
 
 
 @app.get("/api/album/scaletta")
@@ -2698,6 +2725,9 @@ def clean_track(t):
     out["genres"] = [normalizza_testo(x)[:60] for x in (t.get("genres") or [])[:10] if normalizza_testo(x)]
     for k in ("duration", "track", "disc"):
         out[k] = int(t[k]) if isinstance(t.get(k), (int, float)) and 0 < t[k] < 100000 else None
+    vid = str(t.get("ytm_vid") or "")
+    if ytmusic.VID_RE.fullmatch(vid):
+        out["ytm_vid"] = vid
     if out["cover"] and not out["cover"].startswith("https://"):
         out["cover"] = ""  # una copertina la scarica il server: solo https, niente indirizzi interni
     return out
@@ -2723,31 +2753,29 @@ def accoda(tracks, fmt, folder, label, by, pids=None):
     o stessi titolo e artista) non viene ripreso: prende solo le playlist nuove (pids, client vecchi).
     Più brani insieme sono un gruppo: la coda li mostra come una riga con l'avanzamento complessivo."""
     key = importa.key
-    with jlock:
-        seen = {key(x["track"]): x for x in jobs.values() if x.get("track") and x["status"] != "errore"}
     added, ids = [], []
     batch = uuid.uuid4().hex[:10] if len(tracks) > 1 else None
-    for n, t in enumerate(tracks):
-        k, pl = key(t), (pids[n] if pids else [])
-        if k in seen:
-            x = seen[k]
-            with jlock:
+    with jlock:
+        seen = {key(x["track"]): x for x in jobs.values() if x.get("track") and x["status"] not in ("errore", "annullato")}
+        for n, t in enumerate(tracks):
+            k, pl = key(t), (pids[n] if pids else [])
+            if k in seen:
+                x = seen[k]
                 new = [p for p in pl if p not in (x.get("pids") or [])]
                 if new:  # già in coda o già scaricato, ma da mettere anche in queste playlist
                     x.update(pids=(x.get("pids") or []) + new, plwait=True)
                     jsave(x["id"])
-            ids.append(x["id"])
-            continue
-        jid = uuid.uuid4().hex[:10]
-        j = dict(url="", mode="audio", format=fmt, quality="best", playlist=False, folder=folder,
-                 sponsorblock=False, meta={}, track=t, **({"batch": batch, "label": label} if batch else {}))
-        with jlock:
+                ids.append(x["id"])
+                continue
+            jid = uuid.uuid4().hex[:10]
+            j = dict(url="", mode="audio", format=fmt, quality="best", playlist=False, folder=folder,
+                     sponsorblock=False, meta={}, track=t, **({"batch": batch, "label": label} if batch else {}))
             jobs[jid] = seen[k] = dict(j, id=jid, status="in coda", progress=0, title=f"{', '.join(t['artists'])} - {t['title']}",
                                        created=time.time(), updated=time.time(), by=by, **({"pids": pl, "plwait": True} if pl else {}))
             jsave(jid)
-        jq.put((jid, j))
-        added.append(jid)
-        ids.append(jid)
+            jq.put((jid, j))
+            added.append(jid)
+            ids.append(jid)
     return {"added": len(added), "skipped": len(tracks) - len(added), "jobs": ids}
 
 

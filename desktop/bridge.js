@@ -122,7 +122,7 @@ async function spFetchInPage(win, url, headers, init = {}) {
         method: ${JSON.stringify(method)},
         headers: ${JSON.stringify(reqHeaders)},
         ${body ? `body: ${JSON.stringify(body)},` : ''}
-        credentials: 'omit'
+        credentials: 'omit', signal: AbortSignal.timeout(15000)
       });
       const text = await r.text();
       return { ok: r.ok, status: r.status, retryAfter: r.headers.get('retry-after') || '', text };
@@ -148,7 +148,7 @@ async function spFetchJson(url, bearer, extraHeaders = {}, win = null, init = {}
       Referer: 'https://open.spotify.com/',
     };
     if (init.body && !nodeHeaders['Content-Type']) nodeHeaders['Content-Type'] = 'application/json';
-    const r = await fetch(url, { method: init.method || 'GET', headers: nodeHeaders, body: init.body });
+    const r = await fetch(url, { method: init.method || 'GET', headers: nodeHeaders, body: init.body, signal: AbortSignal.timeout(15000) });
     res = {
       ok: r.ok,
       status: r.status,
@@ -170,6 +170,12 @@ async function spFetchJson(url, bearer, extraHeaders = {}, win = null, init = {}
   return JSON.parse(res.text || '{}');
 }
 
+function spotifyStreams(track) {
+  const raw = track.playcount ?? track.playCount;
+  const count = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+  return Number.isSafeInteger(count) && count >= 0 ? { spotifyStreams: count } : {};
+}
+
 function normSpotifyTrack(tr) {
   if (!tr || !tr.name || tr.is_local) return null;
   const artists = Array.isArray(tr.artists)
@@ -185,6 +191,7 @@ function normSpotifyTrack(tr) {
     duration: Math.round((Number(tr.duration_ms) || 0) / 1000),
     uri: String(tr.uri || ''),
     cover: String(cover),
+    ...spotifyStreams(tr),
   };
 }
 
@@ -206,6 +213,7 @@ function normPathfinderTrack(item) {
     duration: Math.round(durMs / 1000),
     uri: String(tr.uri || ''),
     cover: String(cover),
+    ...spotifyStreams(tr),
   };
 }
 
@@ -408,6 +416,88 @@ async function callPathfinderOp(opMeta, variables, bearer, extraHeaders, win) {
       extensions: ext,
     }),
   });
+}
+
+const MAX_PLAYLIST_TRACKS = 2500;
+const playlistOps = ['fetchPlaylist', 'fetchPlaylistContents', 'fetchPlaylistWithGatedEntityRelations'];
+
+function selectedOperation(id, store, ops) {
+  return id === 'liked' ? store.ops.liked || ops.get('fetchLibraryTracks')
+    : store.ops.playlist || playlistOps.map(name => ops.get(name)).find(Boolean);
+}
+
+async function fetchSelectedPlaylist(id, op, bearer, extraHeaders, win) {
+  const liked = id === 'liked', uri = `spotify:playlist:${id}`;
+  if (op && new URL(op.baseUrl).origin === 'https://api-partner.spotify.com') {
+    try {
+      const tracks = [];
+      let offset = 0, total = 0, info = {}, revision = '';
+      do {
+        const vars = { ...op.variables, ...(!liked ? { uri } : {}), offset, limit: liked ? 50 : 100 };
+        const r = await callPathfinderOp(op, vars, bearer, extraHeaders, win);
+        const playlist = r?.data?.playlistV2;
+        const page = liked ? r?.data?.me?.library?.tracks : playlist?.content;
+        if (!Array.isArray(page?.items) || (!liked && playlist?.uri && playlist.uri !== uri)) throw new Error('Risposta relativa a una playlist diversa o incompleta.');
+        const size = page.totalCount;
+        if (!Number.isInteger(size) || size < offset + page.items.length || size > MAX_PLAYLIST_TRACKS ||
+            (offset && (size !== total || (revision && playlist?.revisionId && playlist.revisionId !== revision)))) {
+          throw new Error('Spotify ha restituito un elenco incompleto o modificato durante la lettura.');
+        }
+        total = size;
+        revision ||= playlist?.revisionId || '';
+        if (!page.items.length && offset < total) throw new Error('Manca una pagina della playlist Spotify.');
+        for (const raw of page.items) {
+          const track = normPathfinderTrack(liked ? raw?.track || raw : raw);
+          if (track) tracks.push(track);
+        }
+        offset += page.items.length;
+        if (!liked && !info.name && playlist.name) {
+          const images = playlist.images?.items?.[0]?.sources || playlist.images?.sources || [];
+          info = { name: playlist.name, desc: playlist.description || '', cover: images[0]?.url || '' };
+        }
+      } while (offset < total);
+      return { id, ...info, tracks };
+    } catch (err) {
+      if (win?.isDestroyed()) throw err;
+      // I due canali leggono la stessa playlist. Una pagina parziale non viene inviata al server.
+    }
+  }
+
+  const apiBase = 'https://api.spotify.com/v1';
+  const playlistUrl = `${apiBase}/playlists/${encodeURIComponent(id)}`;
+  const meta = liked ? {} : await spFetchJson(playlistUrl, bearer, extraHeaders, win);
+  if (meta.id && meta.id !== id) throw new Error('Spotify ha restituito una playlist diversa da quella richiesta.');
+  const tracks = [];
+  const pages = new Set();
+  // Le installazioni Spotify più vecchie usano ancora /tracks. Entrambe le rotte sono per lo stesso ID.
+  const endpoint = liked ? `${apiBase}/me/tracks` : `${playlistUrl}/items`;
+  let url = `${endpoint}?limit=50`;
+  let pagesEndpoint = endpoint;
+  let offset = 0, total = null;
+  while (url) {
+    const parsed = new URL(url);
+    if (`${parsed.origin}${parsed.pathname}` !== pagesEndpoint || pages.has(url)) throw new Error('Paginazione Spotify non valida.');
+    pages.add(url);
+    let page;
+    try {
+      page = await spFetchJson(url, bearer, extraHeaders, win);
+    } catch (err) {
+      if (liked || offset || pagesEndpoint !== endpoint || ![403, 404].includes(err.status)) throw err;
+      pagesEndpoint = `${playlistUrl}/tracks`;
+      url = `${pagesEndpoint}?limit=50`;
+      continue;
+    }
+    if (!Array.isArray(page.items) || !Number.isInteger(page.total) || page.total < 0 || page.total > MAX_PLAYLIST_TRACKS || (total !== null && total !== page.total)) throw new Error('Spotify ha restituito un elenco incompleto o modificato durante la lettura.');
+    total = page.total;
+    for (const row of page.items) {
+      const track = normSpotifyTrack(row?.item || row?.track);
+      if (track) tracks.push(track);
+    }
+    offset += page.items.length;
+    url = page.next || '';
+    if (offset > total || Boolean(url) !== (offset < total) || (url && !page.items.length)) throw new Error('Manca una pagina della playlist Spotify.');
+  }
+  return { id, ...(meta.name ? { name: meta.name, desc: meta.description || '', cover: meta.images?.[0]?.url || '' } : {}), tracks };
 }
 
 async function scanDomPlaylists(win) {
@@ -665,9 +755,21 @@ async function loginYtm(parentWin, { serverUrl, token, allowedOrigin }, onProgre
   });
 }
 
-async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, silent = false, preferCollection = false }, onProgress = () => {}) {
+let spotifyTask = null;
+
+function loginOrSyncSpotify(parentWin, options, onProgress) {
+  if (spotifyTask) return Promise.reject(new Error('È già in corso una sincronizzazione Spotify.'));
+  spotifyTask = runSpotifySync(parentWin, options, onProgress).finally(() => { spotifyTask = null; });
+  return spotifyTask;
+}
+
+async function runSpotifySync(parentWin, { serverUrl, token, allowedOrigin, silent = false, preferCollection = false, selected }, onProgress = () => {}) {
   const base = validateServerUrl(serverUrl, allowedOrigin);
   if (!token) throw new Error('Accedi prima al tuo server Armony.');
+  if (selected && (!/^spotify_[a-f0-9]{12}$/.test(selected.eid) || !/^(?:liked|[A-Za-z0-9]{10,40})$/.test(selected.id))) {
+    throw new Error('Playlist Spotify non valida.');
+  }
+  const collectionUrl = selected && selected.id !== 'liked' ? `https://open.spotify.com/playlist/${selected.id}` : SPOTIFY_COLLECTION_URL;
 
   const ses = session.fromPartition(SPOTIFY_PARTITION);
   const ua = chromeUserAgent(ses.getUserAgent());
@@ -725,7 +827,7 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
 
   return new Promise((resolve, reject) => {
     let settled = false;
-    let timer = null;
+    let timer = null, deadline = null;
     let syncing = false;
     let checking = false;
     let landedAt = 0;
@@ -814,6 +916,7 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
 
     const cleanup = () => {
       if (timer) { clearInterval(timer); timer = null; }
+      clearTimeout(deadline);
       if (cdpAttached && !win.isDestroyed()) {
         try { win.webContents.debugger.detach(); } catch {}
       }
@@ -859,7 +962,7 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
           redirectedToCollection = true;
           if (!win.isDestroyed() && win.isVisible()) win.hide();
           onProgress('Accesso Spotify riuscito · apro la libreria in background…');
-          win.loadURL(SPOTIFY_COLLECTION_URL, { userAgent: ua }).catch(() => {});
+          win.loadURL(collectionUrl, { userAgent: ua }).catch(() => {});
           return;
         }
 
@@ -909,11 +1012,29 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
         // Se dopo 6s su open.spotify.com non c'è ancora Bearer, forza un reload sulla collezione
         if (!capturedBearer && !triedCollectionRefresh && elapsed > 6000) {
           triedCollectionRefresh = true;
-          win.loadURL(SPOTIFY_COLLECTION_URL, { userAgent: ua }).catch(() => {});
+          win.loadURL(collectionUrl, { userAgent: ua }).catch(() => {});
           return;
         }
 
         if (!capturedBearer) return;
+
+        if (selected) {
+          const op = selectedOperation(selected.id, pfStore, pfOpsByName);
+          if (!op && elapsed < 5000) return;
+          syncing = true;
+          onProgress('Leggo la playlist Spotify selezionata…');
+          const playlist = await fetchSelectedPlaylist(selected.id, op, capturedBearer, capturedHeaders, win);
+          if (settled) return;
+          const res = await fetch(`${base}/api/ext/playlists/${encodeURIComponent(selected.eid)}/sync-desktop`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Token': token },
+            body: JSON.stringify(playlist), signal: AbortSignal.timeout(15000),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok || body.id !== selected.eid) throw new Error(body.error || 'Il server Armony non ha confermato la sincronizzazione della playlist.');
+          onProgress('Playlist Spotify sincronizzata.');
+          done(null, body);
+          return;
+        }
 
         // Se Spotify dopo il login ha aperto la home (open.spotify.com/) invece di /collection/tracks, spostati lì una volta
         if (!curUrl.includes('/collection/tracks') && !triedCollectionRefresh && elapsed > 1200) {
@@ -989,8 +1110,9 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
     win.webContents.on('did-finish-load', trySync);
     win.on('closed', () => done(new Error('Accesso Spotify annullato.')));
     timer = setInterval(trySync, 1000);
+    if (selected) deadline = setTimeout(() => done(new Error('Spotify ha impiegato troppo tempo a leggere la playlist. Riprova.')), 120000);
 
-    const startUrl = (silent || preferCollection) ? SPOTIFY_COLLECTION_URL : SPOTIFY_LOGIN_URL;
+    const startUrl = (silent || preferCollection) ? collectionUrl : SPOTIFY_LOGIN_URL;
     onProgress(silent ? 'Sincronizzo Spotify in background…' : (preferCollection ? 'Sincronizzo la tua libreria Spotify…' : 'Apro la finestra di accesso Spotify…'));
     win.loadURL(startUrl, { userAgent: ua }).catch(err => done(err));
   });
@@ -1014,6 +1136,7 @@ module.exports = {
   isAllowedSpotifyPopup,
   normSpotifyTrack,
   normPathfinderTrack,
+  fetchSelectedPlaylist,
   parsePathfinderReq,
   createPfStore,
   extractPathfinderPayload,

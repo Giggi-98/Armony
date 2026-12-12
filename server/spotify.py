@@ -11,7 +11,8 @@ Armony - sincronizzazione dati da Spotify e gestione unificata delle playlist es
   GET  /api/ext/playlists          tutte le playlist esterne (Spotify + YouTube Music) dell'utente
   GET  /api/ext/playlists/<id>     brani della playlist esterna risolti contro Navidrome e cache YouTube Music
   POST /api/ext/playlists/<id>/sync     aggiorna subito una playlist esterna dalla sorgente
-  POST /api/ext/playlists/<id>/scarica  scarica su Navidrome tutti i brani mancanti (permesso "download")
+  POST /api/ext/playlists/<id>/sync-desktop  riceve la sola playlist Spotify richiesta dall'app Desktop
+  POST /api/ext/playlists/<id>/scarica  accoda tutti i mancanti o il singolo brano indicato da track_key (permesso "download")
   DELETE /api/ext/playlists/<id>   rimuove la playlist esterna
 """
 import datetime
@@ -36,6 +37,8 @@ bp = Blueprint("spotify", __name__)
 A = None
 
 SP_LINK_RE = re.compile(r"open\.spotify\.com/(?:intl-[a-z-]+/)?(playlist|album)/([A-Za-z0-9]{10,40})")
+SP_PLAYLIST_ID = re.compile(r"liked|[A-Za-z0-9]{10,40}")
+MAX_BRIDGE_TRACKS = 2500
 SYNC_EVERY = 12 * 3600
 MAX_ZIP_BYTES = 120 * 1024 * 1024
 
@@ -68,7 +71,9 @@ def _parse_local_uri(uri):
     return {"title": title, "artist": artist, "album": album, "duration": dur, "uri": uri}
 
 
-def _norm_item(title, artist="", album="", duration=0, uri="", vid="", cover=""):
+def _norm_item(title, artist="", album="", duration=0, uri="", vid="", cover="", streams=None):
+    raw_count = str(streams)
+    count = int(raw_count) if len(raw_count) <= 16 and raw_count.isdecimal() else None
     return {
         "title": str(title or "").strip()[:300],
         "artist": str(artist or "").strip()[:240],
@@ -77,6 +82,7 @@ def _norm_item(title, artist="", album="", duration=0, uri="", vid="", cover="")
         "uri": str(uri or "").strip()[:120],
         **({"ytm": {"vid": vid}, "id": "ytm:" + vid, "coverArt": "ytm|" + vid} if vid else {}),
         **({"coverUrl": cover} if cover else {}),
+        **({"spotifyStreams": count} if count is not None and count <= 2**53 - 1 else {}),
     }
 
 
@@ -116,6 +122,8 @@ def _mirror_items(old_items, new_items):
         prev = old_by_k.get(k)
         if prev:
             row = dict(x)
+            if "spotifyStreams" not in row and "spotifyStreams" in prev:
+                row["spotifyStreams"] = prev["spotifyStreams"]
             if not (row.get("ytm") or {}).get("vid") and (prev.get("ytm") or {}).get("vid"):
                 row["ytm"] = prev["ytm"]
                 row["id"] = prev.get("id") or ("ytm:" + prev["ytm"]["vid"])
@@ -202,7 +210,9 @@ def _parse_spotify_doc(fname, raw_bytes, out):
                     ts = datetime.datetime.strptime(ts_s[:16], "%Y-%m-%d %H:%M").replace(tzinfo=datetime.timezone.utc).timestamp() * 1000
             except ValueError:
                 continue
-            out["history"].append({"ts": int(ts), "title": title, "artist": artist, "album": album, "ms": ms})
+            uri = str(row.get("spotify_track_uri") or "")
+            out["history"].append({"ts": int(ts), "title": title, "artist": artist, "album": album, "ms": ms,
+                                   "uri": uri if uri.startswith("spotify:track:") else ""})
 
 
 def _import_history(user, rows):
@@ -217,7 +227,7 @@ def _import_history(user, rows):
             payload = json.dumps({
                 "id": hid, "hid": hid, "ts": r["ts"], "title": r["title"],
                 "artist": r["artist"], "album": r["album"], "duration": round(r["ms"] / 1000),
-                "source": "spotify"
+                "source": "spotify", **({"uri": r["uri"]} if r.get("uri") else {})
             })
             cur = c.execute("INSERT OR IGNORE INTO history (user, hid, ts, data) VALUES (?, ?, ?, ?)",
                             (user, hid, r["ts"] / 1000.0, payload))
@@ -270,7 +280,7 @@ def api_zip():
     queued = 0
     if mode == "download" and (g.who["admin"] or g.who["perm"].get("download", True)):
         for sp in saved_pls:
-            queued += _queue_missing(sp["id"], u)
+            queued += _queue_missing(sp["id"], u) or 0
     return jsonify(ok=True, playlists=saved_pls, liked=len(out["liked"]), albums=len(out["albums"]),
                    artists=len(out["artists"]), history_added=hist_added, queued=queued)
 
@@ -300,7 +310,8 @@ def fetch_spotify_public(kind, sp_id):
         dur = round((t.get("duration") or 0) / 1000)
         uri = t.get("uri") or ""
         if title:
-            items.append(_norm_item(title, artist, name if kind == "album" else "", dur, uri))
+            items.append(_norm_item(title, artist, name if kind == "album" else "", dur, uri,
+                                    streams=t.get("playcount", t.get("playCount"))))
     if not items:
         raise RuntimeError("Nessun brano trovato (la playlist potrebbe essere vuota o privata)")
     return {"name": name, "desc": desc, "cover": cover, "items": items}
@@ -356,12 +367,10 @@ def api_bridge_sync():
         name = str(pl.get("name") or "").strip()[:200]
         if not pid or not name:
             continue
-        items = []
-        for tr in (pl.get("tracks") or [])[:2500]:
-            if not isinstance(tr, dict) or not tr.get("title"):
-                continue
-            items.append(_norm_item(tr.get("title"), tr.get("artist", ""), tr.get("album", ""),
-                                    int(tr.get("duration") or 0), tr.get("uri", ""), cover=tr.get("cover", "")))
+        try:
+            items = _bridge_items(pl.get("tracks"))
+        except ValueError:
+            continue
         if not items:
             continue
         eid, tot, added = _upsert_ext(u, "spotify", "desk:" + pid, name, items,
@@ -379,6 +388,56 @@ def api_bridge_sync():
     except Exception:
         pass
     return jsonify(ok=True, account=acc_name, synced=len(saved), playlists=saved)
+
+
+def _bridge_items(tracks):
+    if not isinstance(tracks, list) or len(tracks) > MAX_BRIDGE_TRACKS:
+        raise ValueError("Elenco dei brani Spotify non valido o troppo lungo.")
+    items = []
+    for tr in tracks:
+        if not isinstance(tr, dict) or not isinstance(tr.get("title"), str) or not tr["title"].strip():
+            raise ValueError("Spotify ha restituito un brano senza titolo.")
+        duration = tr.get("duration")
+        if type(duration) is not int or not 0 <= duration < 100000:
+            duration = 0
+        items.append(_norm_item(tr["title"], tr.get("artist"), tr.get("album"), duration, tr.get("uri"),
+                                cover=str(tr.get("cover") or "")[:400], streams=tr.get("spotifyStreams")))
+    return items
+
+
+@bp.post("/api/ext/playlists/<eid>/sync-desktop")
+def api_bridge_playlist_sync(eid):
+    """Il ponte aggiorna solo una playlist già collegata all'utente, anche se ora è vuota."""
+    pl = request.get_json(silent=True)
+    if not isinstance(pl, dict) or not isinstance(pl.get("id"), str) or not SP_PLAYLIST_ID.fullmatch(pl["id"]):
+        return jsonify(error="Identificativo playlist Spotify non valido."), 400
+    u, ext_id = _user(), "desk:" + pl["id"]
+    try:
+        items = _bridge_items(pl.get("tracks"))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    c = db.conn()
+    c.execute("BEGIN IMMEDIATE")
+    try:
+        cur = db.one("SELECT * FROM ext_playlists WHERE id = ? AND user = ? AND svc = 'spotify' AND ext_id = ?", eid, u, ext_id)
+        if not cur:
+            c.execute("ROLLBACK")
+            return jsonify(error="Playlist Spotify non trovata o diversa da quella richiesta."), 404
+        merged, added, removed = _mirror_items(json.loads(cur["items"] or "[]"), items)
+        name = str(pl.get("name") or cur["name"]).strip()[:200] or cur["name"]
+        desc = str(pl.get("desc", cur["desc"]) or "")[:300]
+        cover = str(pl.get("cover", cur["cover"]) or "")[:400]
+        db.run("UPDATE ext_playlists SET name = ?, desc = ?, cover = ?, items = ?, last_sync = ?, error = NULL WHERE id = ?",
+               name, desc, cover, json.dumps(merged), time.time(), eid)
+        c.execute("COMMIT")
+    except Exception:
+        c.execute("ROLLBACK")
+        raise
+    try:
+        A.pres_put({"type": "libreria", "playlists": True})
+    except Exception:
+        pass
+    return jsonify(ok=True, id=eid, total=len(merged), added=added, removed=removed)
 
 
 @bp.delete("/api/spotify/bridge")
@@ -435,7 +494,8 @@ def _sp_fetch_oauth_tracks(user, target):
             alb = (tr.get("album") or {}).get("name") or ""
             imgs = (tr.get("album") or {}).get("images") or []
             items.append(_norm_item(tr["name"], arts, alb, round((tr.get("duration_ms") or 0) / 1000),
-                                    tr.get("uri") or "", cover=imgs[0]["url"] if imgs else ""))
+                                    tr.get("uri") or "", cover=imgs[0]["url"] if imgs else "",
+                                    streams=tr.get("playcount", tr.get("playCount"))))
         url = j.get("next")
     return items
 
@@ -565,7 +625,9 @@ def _resolve_ext_items(items):
     in_lib = 0
     for it in items:
         row = dict(it)
-        nav_id = lib.match({"title": row.get("title"), "artists": [row.get("artist") or ""], "duration": row.get("duration")}) if lib else None
+        row["downloadKey"] = _item_key(row)
+        artists = [a.strip() for a in (row.get("artist") or "").split(",") if a.strip()]
+        nav_id = lib.match({"title": row.get("title"), "artists": artists, "duration": row.get("duration")}) if lib else None
         if nav_id:
             row["navId"] = nav_id
             in_lib += 1
@@ -579,50 +641,63 @@ def _resolve_ext_items(items):
                     row["coverArt"] = fhit["coverArt"]
                 if not row.get("duration") and fhit["duration"]:
                     row["duration"] = fhit["duration"]
-            elif not (row.get("ytm") or {}).get("vid"):
+            if not (row.get("ytm") or {}).get("vid"):
                 hit = db.one("SELECT vid, duration FROM ytm_matches WHERE k = ?", k) if k else None
                 if hit:
-                    row["id"] = "ytm:" + hit["vid"]
                     row["ytm"] = {"vid": hit["vid"]}
-                    row["coverArt"] = "ytm|" + hit["vid"]
+                    if not fhit:
+                        row["id"] = "ytm:" + hit["vid"]
+                        row["coverArt"] = "ytm|" + hit["vid"]
                     if not row.get("duration") and hit["duration"]:
                         row["duration"] = hit["duration"]
         out.append(row)
     return out, in_lib
 
 
-def _queue_missing(eid, user):
+def _annotate_spotify_history(user, items):
+    """Conta gli ascolti Spotify importati dall'utente, tenendoli distinti dagli stream del catalogo."""
+    by_uri, legacy = {}, {}
+    rows = db.all_("""SELECT json_extract(data, '$.uri') AS uri, json_extract(data, '$.title') AS title,
+                             json_extract(data, '$.artist') AS artist, count(*) AS total
+                      FROM history WHERE user = ? AND json_extract(data, '$.source') = 'spotify'
+                      GROUP BY uri, title, artist""", user)
+    for r in rows:
+        dest, key = (by_uri, r["uri"]) if r["uri"] else (legacy, importa.nt(f"{r['artist'] or ''} {r['title'] or ''}"))
+        dest[key] = dest.get(key, 0) + r["total"]
+    for t in items:
+        artist = (t.get("artist") or "").split(",", 1)[0].strip()
+        key = importa.nt(f"{artist} {t.get('title') or ''}")
+        count = by_uri.get(t.get("uri"), 0) + legacy.get(key, 0)
+        if count:
+            t["spotifyListens"] = count
+
+
+def _queue_missing(eid, user, track_key=None):
     row = db.one("SELECT name, items FROM ext_playlists WHERE id = ? AND user = ?", eid, user)
     if not row:
-        return 0
-    resolved, _ = _resolve_ext_items(json.loads(row["items"] or "[]"))
+        return None
+    items = json.loads(row["items"] or "[]")
+    if track_key is not None:
+        items = [it for it in items if _item_key(it) == track_key][:1]
+        if not items:
+            return None
+    resolved, _ = _resolve_ext_items(items)
     folder = (row["name"] or "Spotify")[:60]
-    queued = 0
     bulk_tracks = []
     for t in resolved:
         if t.get("navId"):
             continue
-        vid = (t.get("ytm") or {}).get("vid")
-        if vid:
-            meta = {k: str(t[k])[:200] for k in ("title", "artist", "album") if t.get(k)}
-            A.nuovo_download(dict(url=f"https://music.youtube.com/watch?v={vid}", mode="audio", format="m4a", quality="best", folder=folder, meta=meta), user)
-            queued += 1
-        else:
-            artists = [a.strip() for a in str(t.get("artist") or "").split(",") if a.strip()]
-            ct = A.clean_track({
-                "title": t.get("title") or "",
-                "artists": artists,
-                "album": t.get("album") or "",
-                "duration": t.get("duration") or None,
-                "cover": t.get("coverUrl") or "",
-                "spotify": t.get("uri") or "",
-            })
-            if ct:
-                bulk_tracks.append(ct)
-    if bulk_tracks:
-        res = A.accoda(bulk_tracks, "m4a", folder, row["name"][:120] or "Spotify", user)
-        queued += int((res or {}).get("queued") or len(bulk_tracks))
-    return queued
+        artists = [a.strip() for a in str(t.get("artist") or "").split(",") if a.strip()]
+        ct = A.clean_track({
+            "title": t.get("title") or "", "artists": artists, "album": t.get("album") or "",
+            "duration": t.get("duration"), "cover": t.get("coverUrl") or "", "spotify": t.get("uri") or "",
+            "ytm_vid": (t.get("ytm") or {}).get("vid"),
+        })
+        if ct:
+            bulk_tracks.append(ct)
+    if not bulk_tracks:
+        return 0
+    return A.accoda(bulk_tracks, "m4a", folder, row["name"][:120] or "Spotify", user)["added"]
 
 
 def sync_one(row):
@@ -630,8 +705,9 @@ def sync_one(row):
     try:
         if svc == "ytm":
             col = ytmusic.browse_collection(ext_id, user=user)
-            if col["tracks"]:
-                _upsert_ext(user, "ytm", ext_id, col["title"], col["tracks"], desc=col["sub"], cover=col["coverUrl"], replace=True)
+            if not col["tracks"]:
+                raise RuntimeError("YouTube Music non ha restituito brani per questa playlist.")
+            _upsert_ext(user, "ytm", ext_id, col["title"], col["tracks"], desc=col["sub"], cover=col["coverUrl"], replace=True)
         elif svc == "spotify" and ext_id.startswith(("playlist:", "album:")):
             kind, sp_id = ext_id.split(":", 1)
             info = fetch_spotify_public(kind, sp_id)
@@ -639,10 +715,12 @@ def sync_one(row):
         elif svc == "spotify" and ext_id.startswith("oauth:"):
             target = ext_id.split(":", 1)[1]
             items = _sp_fetch_oauth_tracks(user, target)
-            _upsert_ext(user, "spotify", ext_id, row["name"], items, cover=row["cover"] or "", replace=True)
+            _upsert_ext(user, "spotify", ext_id, row["name"], items, desc=row["desc"] or "", cover=row["cover"] or "", replace=True)
+        else:
+            return False, "Usa la sorgente originale per aggiornare questa playlist."
         return True, None
     except Exception as e:
-        db.run("UPDATE ext_playlists SET error = ?, last_sync = ? WHERE id = ?", str(e)[:300], time.time(), row["id"])
+        db.run("UPDATE ext_playlists SET error = ? WHERE id = ?", str(e)[:300], row["id"])
         return False, str(e)
 
 
@@ -684,6 +762,8 @@ def api_ext_get(eid):
     if not r:
         return jsonify(error="Playlist non trovata"), 404
     items, in_lib = _resolve_ext_items(json.loads(r["items"] or "[]"))
+    if r["svc"] == "spotify" and items:
+        _annotate_spotify_history(r["user"], items)
     return jsonify(id=r["id"], svc=r["svc"], ext_id=r["ext_id"], name=r["name"], desc=r["desc"] or "",
                    cover=r["cover"] or "", mode=r["mode"], auto_sync=bool(r["auto_sync"]),
                    last_sync=r["last_sync"], error=r["error"] or "", total=len(items), in_lib=in_lib, tracks=items)
@@ -704,7 +784,13 @@ def api_ext_sync(eid):
 def api_ext_scarica(eid):
     if not (g.who["admin"] or g.who["perm"].get("download", True)):
         return jsonify(error="I download non sono abilitati per il tuo utente."), 403
-    n = _queue_missing(eid, _user())
+    j = request.get_json(silent=True) if request.get_data() else {}
+    track_key = j.get("track_key") if isinstance(j, dict) else None
+    if not isinstance(j, dict) or ("track_key" in j and (not isinstance(track_key, str) or not track_key)):
+        return jsonify(error="Brano non valido."), 400
+    n = _queue_missing(eid, _user(), track_key)
+    if n is None:
+        return jsonify(error="Playlist o brano non trovato."), 404
     return jsonify(ok=True, queued=n)
 
 

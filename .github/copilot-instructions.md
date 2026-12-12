@@ -1,0 +1,1 @@
+Leggi e applica le istruzioni di progetto in `AGENTS.md`. Prima di lavorare su HTML, CSS, UI web o JavaScript lato client, consulta obbligatoriamente `.agents/skills/modern-web-guidance/SKILL.md` e segui il suo flusso.

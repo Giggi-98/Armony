@@ -2,9 +2,11 @@
 """
 Armony - collaudo automatico a più server (docs/PIANO-3.md, A1). Da lanciare prima di ogni tag.
 
-    sudo python3 deploy/collaudo.py            tutto (circa 15 minuti)
-    sudo python3 deploy/collaudo.py --tieni    lascia accesi i server alla fine, per guardarli
-    sudo python3 deploy/collaudo.py --pulisci  toglie i server di un collaudo lasciato acceso
+    python3 deploy/collaudo.py            tutto (circa 15 minuti)
+    python3 deploy/collaudo.py --tieni    lascia accesi i server alla fine, per guardarli
+    python3 deploy/collaudo.py --pulisci  toglie i server di un collaudo lasciato acceso
+
+Serve accesso a Docker con container privilegiati. Usa sudo se il tuo utente non ha accesso al demone.
 
 Tira su quattro server isolati (Ubuntu con Docker dentro Docker, rete "armony-collaudo") dal codice di questa cartella,
 così com'è, anche non ancora in git: A e C centri con indirizzo, B foglia dietro firewall (non si raggiunge), N nuovo
@@ -311,11 +313,12 @@ def prove():
 
 
 def main():
+    docker = subprocess.run(["docker", "info"], stdout=subprocess.DEVNULL)
+    if docker.returncode:
+        sys.exit("Serve accesso a Docker con container privilegiati.")
     if "--pulisci" in sys.argv:
         pulisci()
         return
-    if os.geteuid() != 0:
-        sys.exit("Lancialo con sudo: serve Docker con container privilegiati.")
     pulisci()
     t0 = time.time()
     print("Preparo quattro server isolati dal codice di questa cartella (qualche minuto)…", flush=True)

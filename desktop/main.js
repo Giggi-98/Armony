@@ -460,21 +460,21 @@ function registerIpc() {
 
   ipcMain.handle('launcher:probe', async (_ev, rawUrl) => {
     const clean = normalizeServerUrl(rawUrl);
-    if (!clean) return { ok: false, error: 'Indirizzo non valido. Esempio: https://armony.tuodominio.it' };
+    if (!clean) return { ok: false, invalidUrl: true, error: 'Indirizzo non valido. Usa un indirizzo HTTP o HTTPS.' };
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
     try {
-      const ctrl = new AbortController();
-      const t = setTimeout(() => ctrl.abort(), 8000);
       const res = await fetch(`${clean}/api/info`, { signal: ctrl.signal });
-      clearTimeout(t);
       if (!res.ok) return { ok: false, error: `Il server ha risposto HTTP ${res.status}.` };
       const j = await res.json().catch(() => ({}));
+      if (ctrl.signal.aborted) return { ok: false, error: 'Il server ha impiegato troppo tempo a rispondere.' };
       if (!j || typeof j !== 'object' || !('version' in j || 'name' in j || 'caps' in j)) {
         return { ok: false, error: 'Questo indirizzo non sembra un server Armony.' };
       }
       return { ok: true, url: clean, version: String(j.version || ''), name: String(j.name || '') };
     } catch {
-      return { ok: false, error: 'Impossibile raggiungere il server Armony.' };
-    }
+      return { ok: false, error: ctrl.signal.aborted ? 'Il server ha impiegato troppo tempo a rispondere.' : 'Impossibile raggiungere il server Armony.' };
+    } finally { clearTimeout(t); }
   });
 
   ipcMain.handle('launcher:connect', (_ev, { url, name }) => {
@@ -573,6 +573,9 @@ function registerIpc() {
     }
     throw new Error('Sync non supportata per questo servizio.');
   });
+
+  ipcMain.handle('bridge:sync-playlist', async (_ev, { eid, id, serverUrl, token }) =>
+    Bridge.loginOrSyncSpotify(mainWin, { serverUrl, token, allowedOrigin: activeOrigin(), silent: true, selected: { eid, id } }, emitProgress));
 
   ipcMain.handle('bridge:logout', async (_ev, { svc }) => Bridge.logoutService(svc));
 

@@ -54,6 +54,10 @@ contextBridge.exposeInMainWorld('ARMONY_DESKTOP', {
     });
   },
 
+  syncPlaylist: (eid, id, ctx = {}) => ipcRenderer.invoke('bridge:sync-playlist', {
+    eid, id, serverUrl: ctx.serverUrl || location.origin, token: ctx.token || '',
+  }),
+
   logout: svc => {
     const s = safeSvc(svc);
     if (!s) return Promise.resolve({ ok: false });
