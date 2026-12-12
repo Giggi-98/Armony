@@ -35,7 +35,8 @@ musica/ video/ data/ dati dell'utente (root, montati nei container): non toccarl
 - **Il repo GitHub è pubblico.** Mai segreti in file tracciati: vanno in
   `.env` (con la voce corrispondente in `.env.example`). Ogni server Armony si
   aggiorna dai tag `vX.Y.Z`: **un tag è un rilascio a tutti i server**. Non
-  creare né pushare tag senza richiesta esplicita; quando lo fai, `VERSION`
+  creare né pushare tag senza richiesta esplicita; quando lo fai, usa sempre
+  `git tag -s vX.Y.Z -m "Armony X.Y.Z"` (firma SSH `armony-rilasci`) e `VERSION`
   deve contenere lo stesso numero (senza `v`), altrimenti l'updater rifiuta.
   `deploy/pre-commit` blocca `.env` e le cartelle dati: in un clone nuovo si
   attiva con `git config core.hooksPath deploy`. Push via SSH (`pushurl`).
