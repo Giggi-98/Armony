@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Armony Desktop — Connetti server</title>
+  <link rel="stylesheet" href="launcher.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <img class="logo" src="assets/icon.png" alt="Armony" width="52" height="52">
+      <div>
+        <h1>Armony Desktop</h1>
+        <p class="sub" id="verLine">Lettore nativo e ponte di sincronizzazione Spotify / YouTube Music</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <label class="field">
+        <span>Indirizzo del tuo server Armony</span>
+        <input type="url" id="urlInput" placeholder="https://armony.tuodominio.it oppure http://192.168.1.50:8080" autocomplete="url" spellcheck="false">
+      </label>
+      <div class="actions">
+        <button type="button" class="btn primary" id="connectBtn">Connetti al server</button>
+        <button type="button" class="btn" id="testBtn">Verifica</button>
+      </div>
+      <p class="status" id="statusMsg" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="card" id="recentCard" hidden>
+      <h2>Server recenti</h2>
+      <ul class="recent-list" id="recentList"></ul>
+    </section>
+
+    <section class="card prefs">
+      <label class="check">
+        <input type="checkbox" id="chkTray">
+        <span>Chiudi nel vassoio di sistema (continua a suonare in background)</span>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="chkAutoSync">
+        <span>Risincronizza Spotify automaticamente ogni 6 ore verso il server</span>
+      </label>
+    </section>
+  </main>
+  <script src="launcher.js"></script>
+</body>
+</html>

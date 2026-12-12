@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: http: data:; style-src 'self'; script-src 'self'; object-src 'none';">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Armony Mini-Player</title>
+  <link rel="stylesheet" href="mini.css">
+</head>
+<body class="mode-strip">
+  <div class="mini" id="miniRoot">
+    <img class="art" id="artImg" src="assets/icon.png" alt="">
+    <div class="scrim"></div>
+
+    <div class="top-tools">
+      <button type="button" class="ico" id="modeBtn" title="Cambia modalità (Striscia / Quadrato / Ampio)">⊞</button>
+      <button type="button" class="ico" id="pinBtn" title="Sempre in primo piano">📌</button>
+      <button type="button" class="ico" id="expandBtn" title="Mostra finestra principale">↗</button>
+      <button type="button" class="ico" id="closeBtn" title="Chiudi Mini-Player">✕</button>
+    </div>
+
+    <div class="meta">
+      <div class="title" id="trackTitle">Armony</div>
+      <div class="artist" id="trackArtist">In attesa di riproduzione…</div>
+      <div class="lyrics" id="lyricsBox">
+        <div class="lyr-cur" id="lyrCur"></div>
+        <div class="lyr-next" id="lyrNext"></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button type="button" class="ctl" id="prevBtn" title="Precedente">⏮</button>
+      <button type="button" class="ctl play" id="playBtn" title="Riproduci / Pausa">▶</button>
+      <button type="button" class="ctl" id="nextBtn" title="Successivo">⏭</button>
+    </div>
+
+    <div class="prog-wrap" id="progWrap" title="Cerca nel brano">
+      <div class="prog-fill" id="progFill"></div>
+    </div>
+  </div>
+  <script src="mini.js"></script>
+</body>
+</html>

@@ -14,6 +14,8 @@ armony/
 │   ├── jam.js           Jam peer-to-peer cifrate
 │   └── sw.js, manifest.json, icon.svg   installazione e apertura offline
 ├── server/              proxy, segnalazione Jam, multicast, download, aggiornamenti (Python)
+├── app/                 app Android (Capacitor)
+├── desktop/             app Desktop Windows/Linux (Electron + ponte sync Spotify/YouTube Music)
 ├── deploy/              servizio che esegue il tasto «Aggiorna»
 ├── .env.example         password e nome del server: copialo in .env
 ├── VERSION              versione installata
@@ -347,6 +349,14 @@ Armony per Android è la stessa app che apri nel browser, con in più ciò che i
 **Aggiornarla.** Quando esce una versione nuova l'app la propone da sola, all'apertura o quando ci torni: "Aggiorna ora" la scarica, ne verifica l'impronta e apre la conferma di Android. La prima volta Android chiede di consentire ad Armony di installare app: consentilo e torna nell'app, l'aggiornamento riparte da solo. Si installa sopra la vecchia, senza perdere niente. Lo stesso tasto è in Impostazioni → App Android. Chi ha la 0.6.0 deve installare a mano la versione successiva una volta sola: l'aggiornamento dall'app esiste da lì in poi.
 
 **Per chi pubblica le versioni.** Ogni tag `vX.Y.Z` fa costruire l'APK firmato a GitHub (`.github/workflows/android.yml`) e lo allega alla release. La chiave di firma sta in `data/android/` sul server: **fanne una copia di sicurezza**, perché senza la stessa chiave gli aggiornamenti non si installano sopra l'app esistente e ognuno dovrebbe disinstallarla e reinstallarla. Una volta sola, in GitHub → Settings → Secrets and variables → Actions, aggiungi `ARMONY_KEYSTORE_B64` (il contenuto di `data/android/ARMONY_KEYSTORE_B64.txt`), `ARMONY_KEYSTORE_PASSWORD`, `ARMONY_KEY_ALIAS` e `ARMONY_KEY_PASSWORD` (da `data/android/firma.properties`). Per costruire l'APK sul proprio computer: `app/toolchain.sh`, poi `. /opt/armony-android/env.sh && cd app && npm ci && npm run apk`.
+
+## App Desktop (Windows e Linux)
+Armony Desktop è l'app nativa per PC che si collega al tuo server Armony (si aggiorna quindi in automatico insieme al server) e aggiunge tre cose che il browser non può offrire:
+- **Ponte di accesso integrato per Spotify e YouTube Music (zero Client ID)**: da Impostazioni → Connessioni premi «Accedi con Spotify» o «Accedi con YouTube Music». Si apre una normale finestra di accesso integrata: appena entri, Armony Desktop sincronizza sul tuo server le playlist private e «Brani che ti piacciono» (1 account Spotify per utente) o la sessione YouTube Music (playlist private, cronologia e 256k Max). Tutti gli altri tuoi dispositivi (telefono, browser, app Android, TV di casa) ricevono i dati dal server in automatico. Se lasci attiva la spunta dedicata, Armony Desktop risincronizza Spotify ogni 6 ore in background.
+- **Mini-Player sempre in primo piano (`Ctrl+Alt+M`)**: 3 modalità (Striscia, Quadrato ridimensionabile, Ampio con 2 righe di testo sincronizzato) con aggancio magnetico ai bordi dello schermo e posizione ricordata per ogni modalità.
+- **System Tray e scorciatoie multimediali globali**: i tasti multimediali della tastiera (`Play/Pausa`, `Successivo`, `Precedente`) e `Ctrl+Alt+A` (mostra/nascondi) funzionano anche con la finestra ridotta nel vassoio di sistema.
+
+**Installarla.** Da Armony nel browser apri Impostazioni → **App Android & Desktop** e scarica `armony-desktop.exe` (Windows) oppure `armony-desktop.AppImage` (Linux), oppure prendili dalla pagina delle release GitHub (`https://github.com/Giggi-98/Armony/releases`). Al primo avvio inserisci l'indirizzo del tuo server Armony (per esempio `https://armony.tuodominio.it` o `http://192.168.1.50:8080`). Per eseguirla o compilarla in locale: `cd desktop && npm ci && npm start` (oppure `npm run build:linux` / `npm run build:win`). Ogni tag `vX.Y.Z` costruisce e allega automaticamente i pacchetti Windows e Linux tramite `.github/workflows/desktop.yml`.
 
 ## Altre app
 Navidrome funziona anche con app già pronte, collegate allo stesso server e alle stesse playlist: Symfonium o Tempo su Android, Amperfy o play:Sub su iPhone. La Jam però è solo di Armony.

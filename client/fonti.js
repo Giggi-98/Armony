@@ -353,6 +353,7 @@ const Fonti = (() => {
                 ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (1 account Spotify per utente, zero Client ID).</small>
                    <div class="row"><button class="btn primary" id="spDeskLogin">${ic('user')} Accedi con Spotify</button></div>`
                 : `<small>Per collegare il tuo account Spotify senza Client ID e sincronizzare playlist private e «Brani che ti piacciono» su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b> (fa da ponte verso questo server).</small>`}
+            <div id="spDeskProg" class="small" style="color:var(--muted)"></div>
           </div>
 
           <details class="conn-more">
@@ -395,6 +396,7 @@ const Fonti = (() => {
                 ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (zero configurazione).</small>
                    <div class="row"><button class="btn primary" id="ytmDeskLogin">${ic('ytm')} Accedi con YouTube Music</button></div>`
                 : `<small>Il catalogo aperto e lo streaming funzionano già qui senza login. Per collegare il tuo account personale (playlist private e 256k Max) su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b>.</small>`}
+            <div id="ytmDeskProg" class="small" style="color:var(--muted)"></div>
           </div>
 
           <div class="row" style="margin-top:auto;padding-top:6px">
@@ -415,9 +417,28 @@ const Fonti = (() => {
       } catch (err) { toast(err.message); }
       e.currentTarget.disabled = false;
     });
-    $('#spBrDel')?.addEventListener('click', async () => { await dlApi('/api/spotify/bridge', { method: 'DELETE' }); toast('Account Spotify scollegato.'); renderConnections(box); });
-    $('#spDeskLogin')?.addEventListener('click', async () => { try { await window.ARMONY_DESKTOP.login('spotify'); renderConnections(box); } catch (e) { toast(e.message || 'Accesso annullato.'); } });
-    $('#spDeskSync')?.addEventListener('click', async () => { try { await window.ARMONY_DESKTOP.sync('spotify'); renderConnections(box); } catch (e) { toast(e.message || 'Sync non riuscita.'); } });
+    const deskCtx = () => { const s = dlSrv(); return { serverUrl: s ? absUrl(s.url) : location.origin, token: s?.session || '' }; };
+    $('#spBrDel')?.addEventListener('click', async () => {
+      await dlApi('/api/spotify/bridge', { method: 'DELETE' });
+      if (window.ARMONY_DESKTOP?.logout) await window.ARMONY_DESKTOP.logout('spotify').catch(() => {});
+      toast('Account Spotify scollegato.'); renderConnections(box);
+    });
+    const runSpDesk = async (action, btn) => {
+      if (btn) btn.disabled = true;
+      const prog = $('#spDeskProg');
+      const off = window.ARMONY_DESKTOP?.onProgress?.(m => { if (prog) prog.textContent = m; });
+      try {
+        const res = await window.ARMONY_DESKTOP[action]('spotify', deskCtx());
+        toast(`Spotify sincronizzato: ${res?.synced || 0} playlist su Armony!`);
+        renderConnections(box);
+      } catch (e) {
+        if (prog) prog.textContent = e.message || 'Operazione annullata.';
+        toast(e.message || 'Accesso annullato.');
+        if (btn) btn.disabled = false;
+      } finally { off?.(); }
+    };
+    $('#spDeskLogin')?.addEventListener('click', e => runSpDesk('login', e.currentTarget));
+    $('#spDeskSync')?.addEventListener('click', e => runSpDesk('sync', e.currentTarget));
 
     $('#spZipBtn')?.addEventListener('click', () => $('#spZipFile').click());
     $('#spZipFile')?.addEventListener('change', async e => {
@@ -438,8 +459,25 @@ const Fonti = (() => {
     });
 
     // Wire YouTube Music
-    $('#ytmDeskLogin')?.addEventListener('click', async () => { try { await window.ARMONY_DESKTOP.login('ytm'); renderConnections(box); } catch (e) { toast(e.message || 'Accesso annullato.'); } });
-    $('#ytmDisc')?.addEventListener('click', async () => { await dlApi('/api/ytm/account', { method: 'DELETE' }); toast('Account YouTube Music scollegato.'); renderConnections(box); });
+    $('#ytmDeskLogin')?.addEventListener('click', async e => {
+      const btn = e.currentTarget; btn.disabled = true;
+      const prog = $('#ytmDeskProg');
+      const off = window.ARMONY_DESKTOP?.onProgress?.(m => { if (prog) prog.textContent = m; });
+      try {
+        const res = await window.ARMONY_DESKTOP.login('ytm', deskCtx());
+        toast(`YouTube Music collegato come ${res?.name || 'account Google'}!`);
+        renderConnections(box);
+      } catch (err) {
+        if (prog) prog.textContent = err.message || 'Accesso annullato.';
+        toast(err.message || 'Accesso annullato.');
+        btn.disabled = false;
+      } finally { off?.(); }
+    });
+    $('#ytmDisc')?.addEventListener('click', async () => {
+      await dlApi('/api/ytm/account', { method: 'DELETE' });
+      if (window.ARMONY_DESKTOP?.logout) await window.ARMONY_DESKTOP.logout('ytm').catch(() => {});
+      toast('Account YouTube Music scollegato.'); renderConnections(box);
+    });
     $('#ytmHist')?.addEventListener('change', e => dlApi('/api/ytm/account', { method: 'POST', body: JSON.stringify({ sync_history: e.target.checked }) }).catch(err => toast(err.message)));
     $('#ytmPlAdd')?.addEventListener('click', async e => {
       const u = $('#ytmPlUrl').value.trim(); if (!u) return;

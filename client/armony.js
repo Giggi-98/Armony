@@ -4920,8 +4920,8 @@ function vSettings(id = location.hash.split('/')[2]) {
 
   ['dev', 'spazio', 'Spazio', 'disk', 'memoria disco spazio occupato libero gb archiviazione', '<div class="panel stack" id="spazioBox"><p class="sub">Calcolo…</p></div>'],
 
-  window.ARMONY_APP ? ['dev', 'app', 'App Android', 'phone', 'apk aggiornamento versione telefono android', '<div class="panel" id="appBox"><p class="sub">Controllo…</p></div><div id="dnsBox"></div><div id="apkBox"></div>']
-    : ['dev', 'app', 'App Android', 'phone', 'apk app android telefono scarica installa qr', '<div class="panel" id="apkBox"><p class="sub">Controllo…</p></div>'],
+  window.ARMONY_APP ? ['dev', 'app', 'App Android & Desktop', 'phone', 'apk aggiornamento versione telefono android desktop windows linux', '<div class="panel" id="appBox"><p class="sub">Controllo…</p></div><div id="dnsBox"></div><div id="apkBox"></div>']
+    : ['dev', 'app', 'App Android & Desktop', 'phone', 'apk app android telefono desktop windows linux scarica installa qr mini player', '<div class="panel" id="apkBox"><p class="sub">Controllo…</p></div>'],
 
   ['dev', 'backup', 'Backup e trasferimento', 'archive', 'esporta importa file amico scorciatoie tastiera ripristina reset cancella vergine', `<p class="sub">Sposta tutto su un altro telefono, o passa la configurazione a un amico in dieci secondi.</p>
   <div class="row"><button class="btn" data-act="exportset">Esporta impostazioni</button><button class="btn" data-act="importset">Importa impostazioni</button><a class="btn" href="#/tasti">Scorciatoie da tastiera</a></div>
@@ -5209,14 +5209,37 @@ const inviteLink = c => `${pubBase(srv())}/#/invito/${fmtCode(c)}`;
 // releases/latest/download/armony.apk (link e QR) porta sempre all'ultima senza passare dal server
 const APK_REPO = window.ARMONY_APP?.repo || 'Giggi-98/Armony';
 const apkUrl = () => `https://github.com/${APK_REPO}/releases/latest/download/armony.apk`;
+const deskUrl = file => `https://github.com/${APK_REPO}/releases/latest/download/${file}`;
 async function refreshApk() {
   const box = $('#apkBox'); if (!box) return;
   let a = null; try { const r = await fetch(`https://api.github.com/repos/${APK_REPO}/releases/latest`); if (r.ok) a = { version: (await r.json()).tag_name?.replace(/^v/, '') }; } catch {}
   const url = apkUrl();
+  const dkInfo = window.ARMONY_DESKTOP ? await window.ARMONY_DESKTOP.info().catch(() => null) : null;
   if ($('#apkBox') !== box) return;
-  box.innerHTML = `${window.ARMONY_APP ? '<h3 style="margin:var(--s5) 0 var(--s1)">Passala a un amico</h3>' : ''}
+  const dkBlock = dkInfo
+    ? `<h3 style="margin:0 0 var(--s1)">App Desktop Armony <span class="tag ok">v${esc(dkInfo.version || '')}</span></h3>
+       <p class="sub">Connessa a <code>${esc(dkInfo.serverUrl || location.origin)}</code> · scorciatoie globali attive, Mini-Player (<code>Ctrl+Alt+M</code>) e ponte di accesso integrato per Spotify e YouTube Music.</p>
+       <div class="row" style="margin-bottom:var(--s3)">
+         <button class="btn primary" id="dkMiniBtn">Apri Mini-Player</button>
+         <button class="btn" id="dkSrvBtn">Cambia server</button>
+       </div>
+       <label class="check"><input type="checkbox" id="dkTrayChk" ${dkInfo.closeToTray ? 'checked' : ''}><span>Chiudi nel vassoio di sistema (continua a suonare in background)</span></label>
+       <label class="check"><input type="checkbox" id="dkSyncChk" ${dkInfo.autoSyncSpotify ? 'checked' : ''}><span>Risincronizza Spotify automaticamente ogni 6 ore verso il server</span></label>
+       <hr style="border:0;border-top:1px solid var(--line);margin:var(--s5) 0">`
+    : `<h3 style="margin:0 0 var(--s1)">App Desktop (Windows e Linux)</h3>
+       <p class="sub">Lettore nativo per PC${a?.version ? ` (ultima versione: <b>${esc(a.version)}</b>)` : ''}: System Tray, scorciatoie multimediali globali, Mini-Player in 3 modalità e <b>accesso integrato a Spotify e YouTube Music senza Client ID</b> sincronizzato su tutti i tuoi dispositivi.</p>
+       <div class="row" style="margin-bottom:var(--s5)">
+         <a class="btn primary" href="${esc(deskUrl('armony-desktop.exe'))}">${ic('down')} Scarica per Windows (.exe)</a>
+         <a class="btn" href="${esc(deskUrl('armony-desktop.AppImage'))}">${ic('down')} Scarica per Linux (.AppImage)</a>
+       </div>`;
+  box.innerHTML = `${dkBlock}
+    <h3 style="margin:0 0 var(--s1)">${window.ARMONY_APP ? 'Passala a un amico' : 'App Android'}</h3>
     <p class="sub">${window.ARMONY_APP ? 'Fagli inquadrare il codice: scarica l\'ultima versione dell\'app.' : `L'app per Android${a?.version ? ` (ultima versione: <b>${esc(a.version)}</b>)` : ''}: musica a schermo spento, comandi nella notifica, anche senza server. Il link porta sempre all'ultima versione.`}</p>
     <div class="row"><a class="btn primary" href="${esc(url)}">${ic('down')} Scarica l'app</a><button class="btn" id="apkQr">QR code</button></div>`;
+  $('#dkMiniBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP.toggleMini());
+  $('#dkSrvBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP.openServerPicker());
+  $('#dkTrayChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ closeToTray: e.target.checked }));
+  $('#dkSyncChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ autoSyncSpotify: e.target.checked }));
   $('#apkQr').onclick = () => {
     const d = $('#dlg2');
     d.innerHTML = `<h3>App Android</h3><p class="sub">Inquadra il codice con la fotocamera del telefono: si scarica l'ultima versione. Android chiede di consentire l'installazione dal browser una volta sola.</p>
@@ -7578,4 +7601,41 @@ async function boot() {
     window.Capacitor?.Plugins?.ArmonyFiles?.pending?.().then(r => { if (r?.link) location.hash = r.link; }).catch(() => {});
     if (typeof Fonti !== 'undefined') await Fonti.handleOAuthReturn();
     if (/^#\/(impostazioni|scarica|statistiche|album-dz|artista-dz|rete|radio|ytm|fonti)/.test(location.hash)) route(); });
+  if (window.ARMONY_DESKTOP) {
+    const dk = window.ARMONY_DESKTOP;
+    const pushDesk = () => {
+      const t = currentTrack(), s = dlSrv();
+      let lyricCur = '', lyricNext = '';
+      try {
+        const curEl = $('.lyr-line.cur');
+        if (curEl) { lyricCur = curEl.textContent.trim(); lyricNext = curEl.nextElementSibling?.textContent?.trim() || ''; }
+      } catch {}
+      dk.reportState({
+        title: t?.title || '', artist: t?.artist || '', album: t?.album || '',
+        cover: t?.coverArt ? coverSrc(t.coverArt, 300, t.serverId) : '',
+        playing: isPlaying(), pos: playPos(), dur: playDur(),
+        lyricCur, lyricNext,
+        serverUrl: s ? absUrl(s.url) : location.origin, hasToken: !!s?.session
+      });
+    };
+    Bus.addEventListener('track', pushDesk);
+    Bus.addEventListener('play', pushDesk);
+    setInterval(() => { if (isPlaying()) pushDesk(); }, 1000);
+    setTimeout(pushDesk, 1200);
+    dk.onCommand(async ({ cmd, arg }) => {
+      if (cmd === 'toggle') ctlToggle();
+      else if (cmd === 'pause') { if (isPlaying()) ctlToggle(); }
+      else if (cmd === 'prev') ctlPrev();
+      else if (cmd === 'next') ctlNext(false);
+      else if (cmd === 'seek') ctlSeek(Number(arg) || 0);
+      else if (cmd === 'like') { const t = currentTrack(); if (t) toggleStar(t); }
+      else if (cmd === 'sync-spotify' || cmd === 'auto-sync-spotify') {
+        const s = dlSrv(); if (!s?.session) return;
+        try {
+          const r = await dk.sync('spotify', { serverUrl: absUrl(s.url), token: s.session, silent: cmd === 'auto-sync-spotify' });
+          if (cmd === 'sync-spotify') toast(`Spotify sincronizzato: ${r?.synced || 0} playlist!`);
+        } catch (e) { if (cmd === 'sync-spotify') toast(e.message || 'Sincronizzazione Spotify non riuscita.'); }
+      }
+    });
+  }
 }

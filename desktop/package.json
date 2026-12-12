@@ -1,0 +1,89 @@
+{
+  "name": "armony-desktop",
+  "productName": "Armony",
+  "version": "0.72.0",
+  "private": true,
+  "description": "Armony Desktop: lettore nativo con Mini-Player, scorciatoie globali, System Tray e ponte di accesso integrato per Spotify e YouTube Music",
+  "author": "Armony",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "sync-version": "node sync-version.mjs",
+    "start": "electron .",
+    "pack": "node sync-version.mjs && electron-builder --dir",
+    "build:linux": "node sync-version.mjs && electron-builder --linux AppImage deb",
+    "build:win": "node sync-version.mjs && electron-builder --win nsis portable"
+  },
+  "devDependencies": {
+    "electron": "35.1.5",
+    "electron-builder": "26.0.12"
+  },
+  "build": {
+    "appId": "it.armony.desktop",
+    "productName": "Armony",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "bridge.js",
+      "store.js",
+      "mini-layout.js",
+      "preload.js",
+      "launcher.html",
+      "launcher.css",
+      "launcher.js",
+      "launcher-preload.js",
+      "mini.html",
+      "mini.css",
+      "mini.js",
+      "mini-preload.js",
+      "assets/**/*"
+    ],
+    "linux": {
+      "category": "AudioVideo;Audio;Player;",
+      "icon": "assets/icon.png",
+      "artifactName": "armony-desktop-${version}.${ext}",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "armony-desktop-${version}-setup.${ext}",
+      "shortcutName": "Armony"
+    },
+    "portable": {
+      "artifactName": "armony-desktop-${version}-portable.${ext}"
+    }
+  }
+}

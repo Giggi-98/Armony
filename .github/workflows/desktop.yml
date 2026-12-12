@@ -1,0 +1,90 @@
+# App Desktop (Windows e Linux): a ogni tag vX.Y.Z costruisce gli installer (.exe, .AppImage, .deb)
+# e li allega alla stessa release GitHub del tag (usata anche dai link in Impostazioni → App Android & Desktop).
+name: App Desktop
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Il tag corrisponde a VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v="$(cat VERSION)"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::Il tag $GITHUB_REF_NAME non corrisponde a VERSION ($v)"; exit 1; }
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: 22.23.3
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Costruisci AppImage e .deb
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:linux
+          v="$(cat ../VERSION)"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "dist/armony-desktop-${v}.AppImage" "$RUNNER_TEMP/out/armony-desktop-v${v}.AppImage"
+          cp "dist/armony-desktop-${v}.AppImage" "$RUNNER_TEMP/out/armony-desktop.AppImage"
+          cp "dist/armony-desktop-${v}.deb" "$RUNNER_TEMP/out/armony-desktop-v${v}.deb"
+          (cd "$RUNNER_TEMP/out" && sha256sum * > armony-desktop-linux.sha256)
+
+      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: |
+            ${{ runner.temp }}/out/armony-desktop-*.AppImage
+            ${{ runner.temp }}/out/armony-desktop.AppImage
+            ${{ runner.temp }}/out/armony-desktop-*.deb
+            ${{ runner.temp }}/out/armony-desktop-linux.sha256
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Il tag corrisponde a VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          v="$(cat VERSION)"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::Il tag $GITHUB_REF_NAME non corrisponde a VERSION ($v)"; exit 1; }
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020  # v7.0.0
+        with:
+          node-version: 22.23.3
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Costruisci installer e portable Windows
+        working-directory: desktop
+        shell: bash
+        run: |
+          npm ci
+          npm run build:win
+          v="$(cat ../VERSION)"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "dist/armony-desktop-${v}-setup.exe" "$RUNNER_TEMP/out/armony-desktop-v${v}-setup.exe"
+          cp "dist/armony-desktop-${v}-setup.exe" "$RUNNER_TEMP/out/armony-desktop.exe"
+          cp "dist/armony-desktop-${v}-portable.exe" "$RUNNER_TEMP/out/armony-desktop-v${v}-portable.exe"
+          (cd "$RUNNER_TEMP/out" && sha256sum * > armony-desktop-windows.sha256)
+
+      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: |
+            ${{ runner.temp }}/out/armony-desktop-*-setup.exe
+            ${{ runner.temp }}/out/armony-desktop.exe
+            ${{ runner.temp }}/out/armony-desktop-*-portable.exe
+            ${{ runner.temp }}/out/armony-desktop-windows.sha256

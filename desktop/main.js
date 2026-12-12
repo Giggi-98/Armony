@@ -1,0 +1,573 @@
+'use strict';
+
+const path = require('node:path');
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  screen,
+  shell,
+} = require('electron');
+
+const { Store, normalizeServerUrl } = require('./store');
+const MiniLayout = require('./mini-layout');
+const Bridge = require('./bridge');
+const pkg = require('./package.json');
+
+let store = null;
+let mainWin = null;
+let miniWin = null;
+let tray = null;
+let isQuitting = false;
+let autoSyncTimer = null;
+
+let playerState = {
+  title: '',
+  artist: '',
+  album: '',
+  cover: '',
+  playing: false,
+  pos: 0,
+  dur: 0,
+  lyricCur: '',
+  lyricNext: '',
+  serverUrl: '',
+  hasToken: false,
+};
+
+function iconPath(name) {
+  return path.join(__dirname, 'assets', name);
+}
+
+function activeOrigin() {
+  const u = store ? store.get('serverUrl') : '';
+  try {
+    return u ? new URL(u).origin : '';
+  } catch {
+    return '';
+  }
+}
+
+function sendCommand(cmd, arg) {
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('player:command', { cmd, arg });
+  }
+}
+
+function pushMiniUpdate() {
+  if (miniWin && !miniWin.isDestroyed()) {
+    miniWin.webContents.send('mini:update', {
+      mode: store.get('miniMode') || 'strip',
+      alwaysOnTop: Boolean(store.get('miniAlwaysOnTop')),
+      player: playerState,
+    });
+  }
+}
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  const nowLabel = playerState.title
+    ? `${playerState.artist ? playerState.artist + ' — ' : ''}${playerState.title}`.slice(0, 60)
+    : 'Armony · nessuna riproduzione';
+  const menu = Menu.buildFromTemplate([
+    { label: nowLabel, enabled: false },
+    { type: 'separator' },
+    { label: playerState.playing ? 'Pausa' : 'Riproduci', click: () => sendCommand('toggle') },
+    { label: 'Brano precedente', click: () => sendCommand('prev') },
+    { label: 'Brano successivo', click: () => sendCommand('next') },
+    { type: 'separator' },
+    { label: miniWin && !miniWin.isDestroyed() ? 'Chiudi Mini-Player' : 'Apri Mini-Player', click: () => toggleMini() },
+    { label: 'Sincronizza Spotify ora', click: () => sendCommand('sync-spotify') },
+    { type: 'separator' },
+    { label: 'Mostra Armony', click: () => showMain() },
+    { label: 'Cambia server Armony…', click: () => openServerPicker() },
+    {
+      label: 'Chiudi nel vassoio di sistema',
+      type: 'checkbox',
+      checked: Boolean(store.get('closeToTray')),
+      click: item => {
+        store.set({ closeToTray: item.checked });
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Esci da Armony',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+  tray.setToolTip(playerState.title ? `Armony — ${nowLabel}` : 'Armony Desktop');
+}
+
+function createTray() {
+  if (tray) return;
+  const img = nativeImage.createFromPath(iconPath('tray.png'));
+  tray = new Tray(img);
+  tray.on('click', () => {
+    if (!mainWin || mainWin.isDestroyed()) return createMainWindow();
+    if (mainWin.isVisible() && mainWin.isFocused()) {
+      mainWin.hide();
+    } else {
+      showMain();
+    }
+  });
+  rebuildTrayMenu();
+}
+
+function showMain() {
+  if (!mainWin || mainWin.isDestroyed()) {
+    createMainWindow();
+    return;
+  }
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show();
+  mainWin.focus();
+}
+
+function openServerPicker() {
+  openLauncherModal();
+}
+
+function loadActiveServer() {
+  const url = store.get('serverUrl');
+  if (!url) {
+    openLauncherModal();
+    return;
+  }
+  mainWin.loadURL(url).catch(() => {
+    openLauncherModal();
+  });
+}
+
+function createMainWindow() {
+  const saved = store.get('windowBounds');
+  const opts = {
+    width: (saved && saved.width) || 1280,
+    height: (saved && saved.height) || 820,
+    minWidth: 820,
+    minHeight: 560,
+    title: 'Armony',
+    backgroundColor: '#0b0e16',
+    icon: iconPath('icon.png'),
+    autoHideMenuBar: true,
+    show: !store.get('startMinimized'),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  };
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+    opts.x = saved.x;
+    opts.y = saved.y;
+  }
+
+  mainWin = new BrowserWindow(opts);
+  if (store.get('windowMaximized') && !store.get('startMinimized')) {
+    mainWin.maximize();
+  }
+
+  // Sicurezza navigazione: i link esterni si aprono nel browser di sistema, mai nella finestra con preload
+  mainWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url).catch(() => {});
+    }
+    return { action: 'deny' };
+  });
+
+  mainWin.webContents.on('will-navigate', (ev, targetUrl) => {
+    if (targetUrl.startsWith('file://')) return;
+    const allowed = activeOrigin();
+    try {
+      const targetOrigin = new URL(targetUrl).origin;
+      if (allowed && targetOrigin === allowed) return;
+    } catch {}
+    ev.preventDefault();
+    if (/^https?:\/\//i.test(targetUrl)) {
+      shell.openExternal(targetUrl).catch(() => {});
+    }
+  });
+
+  // Se siamo sul launcher, monta il preload del launcher solo su file://launcher.html
+  // (con un unico BrowserWindow usiamo launcherWindow dedicato oppure preload differenziato)
+  const saveBounds = () => {
+    if (!mainWin || mainWin.isDestroyed()) return;
+    const isMax = mainWin.isMaximized();
+    const patch = { windowMaximized: isMax };
+    if (!isMax) patch.windowBounds = mainWin.getBounds();
+    store.set(patch);
+  };
+  mainWin.on('resize', saveBounds);
+  mainWin.on('move', saveBounds);
+
+  mainWin.on('close', ev => {
+    if (!isQuitting && store.get('closeToTray')) {
+      ev.preventDefault();
+      mainWin.hide();
+      return;
+    }
+    saveBounds();
+  });
+
+  mainWin.on('closed', () => {
+    mainWin = null;
+  });
+
+  if (store.get('serverUrl')) {
+    loadActiveServer();
+  } else {
+    openLauncherModal();
+  }
+}
+
+let launcherWin = null;
+function openLauncherModal() {
+  if (launcherWin && !launcherWin.isDestroyed()) {
+    launcherWin.show();
+    launcherWin.focus();
+    return;
+  }
+  launcherWin = new BrowserWindow({
+    parent: mainWin && !mainWin.isDestroyed() && mainWin.isVisible() ? mainWin : undefined,
+    width: 600,
+    height: 540,
+    resizable: false,
+    title: 'Armony Desktop — Connetti server',
+    backgroundColor: '#0b0e16',
+    icon: iconPath('icon.png'),
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'launcher-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  launcherWin.loadFile(path.join(__dirname, 'launcher.html'));
+  launcherWin.on('closed', () => {
+    launcherWin = null;
+    if ((!mainWin || mainWin.isDestroyed() || !store.get('serverUrl')) && !isQuitting) {
+      if (!store.get('serverUrl')) {
+        isQuitting = true;
+        app.quit();
+      }
+    }
+  });
+}
+
+// Sovrascrivi openServerPicker per usare la finestra launcher dedicata con preload isolato
+function openServerPickerSafe() {
+  openLauncherModal();
+}
+
+function workAreaFor(rect) {
+  const disp = rect
+    ? screen.getDisplayMatching(rect)
+    : screen.getPrimaryDisplay();
+  return disp.workArea;
+}
+
+function toggleMini() {
+  if (miniWin && !miniWin.isDestroyed()) {
+    miniWin.close();
+    return { open: false };
+  }
+  const mode = store.get('miniMode') || 'strip';
+  const sqSide = store.get('miniSquareSide') || 240;
+  const size = MiniLayout.sizeFor(mode, sqSide);
+  const places = store.get('miniPlaces') || {};
+  const saved = places[mode];
+  const work = workAreaFor(saved);
+  const rect = saved
+    ? MiniLayout.fitInto({ x: saved.x, y: saved.y, width: size.width, height: size.height }, work)
+    : MiniLayout.defaultPlace(work, size.width, size.height);
+
+  miniWin = new BrowserWindow({
+    x: rect.x,
+    y: rect.y,
+    width: rect.width,
+    height: rect.height,
+    frame: false,
+    resizable: mode === 'square',
+    alwaysOnTop: Boolean(store.get('miniAlwaysOnTop')),
+    skipTaskbar: true,
+    backgroundColor: '#0c101a',
+    icon: iconPath('icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, 'mini-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  miniWin.setMinimumSize(MiniLayout.SQUARE_MIN, 56);
+  miniWin.setMaximumSize(560, MiniLayout.SQUARE_MAX);
+
+  let snapLock = false;
+  miniWin.on('moved', () => {
+    if (!miniWin || miniWin.isDestroyed() || snapLock) return;
+    const b = miniWin.getBounds();
+    const w = workAreaFor(b);
+    const snapped = MiniLayout.snapToWork(b, w);
+    if (snapped.x !== b.x || snapped.y !== b.y) {
+      snapLock = true;
+      miniWin.setBounds(snapped);
+      snapLock = false;
+    }
+    const curMode = store.get('miniMode') || 'strip';
+    const nextPlaces = { ...(store.get('miniPlaces') || {}), [curMode]: snapped };
+    store.set({ miniPlaces: nextPlaces });
+  });
+
+  miniWin.on('resized', () => {
+    if (!miniWin || miniWin.isDestroyed()) return;
+    const curMode = store.get('miniMode') || 'strip';
+    if (curMode !== 'square') return;
+    const b = miniWin.getBounds();
+    const side = MiniLayout.clampSquare(Math.max(b.width, b.height));
+    if (b.width !== side || b.height !== side) {
+      miniWin.setBounds({ x: b.x, y: b.y, width: side, height: side });
+    }
+    const nextPlaces = { ...(store.get('miniPlaces') || {}), square: { x: b.x, y: b.y, width: side, height: side } };
+    store.set({ miniSquareSide: side, miniPlaces: nextPlaces });
+  });
+
+  miniWin.on('closed', () => {
+    miniWin = null;
+    rebuildTrayMenu();
+  });
+
+  miniWin.loadFile(path.join(__dirname, 'mini.html'));
+  miniWin.webContents.once('did-finish-load', () => pushMiniUpdate());
+  rebuildTrayMenu();
+  return { open: true };
+}
+
+function registerShortcuts() {
+  const bind = (acc, fn) => {
+    try { globalShortcut.register(acc, fn); } catch {}
+  };
+  bind('MediaPlayPause', () => sendCommand('toggle'));
+  bind('MediaNextTrack', () => sendCommand('next'));
+  bind('MediaPreviousTrack', () => sendCommand('prev'));
+  bind('MediaStop', () => sendCommand('pause'));
+  bind('CommandOrControl+Alt+M', () => toggleMini());
+  bind('CommandOrControl+Alt+A', () => {
+    if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && mainWin.isFocused()) {
+      mainWin.hide();
+    } else {
+      showMain();
+    }
+  });
+}
+
+function setupAutoSync() {
+  if (autoSyncTimer) clearInterval(autoSyncTimer);
+  // Ogni 6 ore chiede al client connesso di eseguire un sync silenzioso Spotify (se attivo)
+  autoSyncTimer = setInterval(() => {
+    if (!store || !store.get('autoSyncSpotify')) return;
+    if (!playerState.hasToken) return;
+    sendCommand('auto-sync-spotify');
+  }, 6 * 3600 * 1000);
+}
+
+function registerIpc() {
+  ipcMain.handle('desktop:info', () => ({
+    version: pkg.version,
+    platform: process.platform,
+    serverUrl: store.get('serverUrl') || '',
+    closeToTray: Boolean(store.get('closeToTray')),
+    autoSyncSpotify: Boolean(store.get('autoSyncSpotify')),
+    miniOpen: Boolean(miniWin && !miniWin.isDestroyed()),
+  }));
+
+  ipcMain.handle('desktop:prefs:get', () => store.all());
+  ipcMain.handle('desktop:prefs:set', (_ev, patch) => {
+    const allowed = {};
+    if (patch && typeof patch === 'object') {
+      if (typeof patch.closeToTray === 'boolean') allowed.closeToTray = patch.closeToTray;
+      if (typeof patch.startMinimized === 'boolean') allowed.startMinimized = patch.startMinimized;
+      if (typeof patch.autoSyncSpotify === 'boolean') allowed.autoSyncSpotify = patch.autoSyncSpotify;
+    }
+    const next = store.set(allowed);
+    rebuildTrayMenu();
+    return next;
+  });
+
+  ipcMain.handle('desktop:server:picker', () => {
+    openServerPickerSafe();
+    return { ok: true };
+  });
+
+  ipcMain.handle('desktop:mini:toggle', () => toggleMini());
+
+  // Launcher IPC
+  ipcMain.handle('launcher:state', () => ({
+    version: pkg.version,
+    serverUrl: store.get('serverUrl') || '',
+    recentServers: store.get('recentServers') || [],
+    closeToTray: Boolean(store.get('closeToTray')),
+    autoSyncSpotify: Boolean(store.get('autoSyncSpotify')),
+  }));
+
+  ipcMain.handle('launcher:probe', async (_ev, rawUrl) => {
+    const clean = normalizeServerUrl(rawUrl);
+    if (!clean) return { ok: false, error: 'Indirizzo non valido. Esempio: https://armony.tuodominio.it' };
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(`${clean}/api/info`, { signal: ctrl.signal });
+      clearTimeout(t);
+      if (!res.ok) return { ok: false, error: `Il server ha risposto HTTP ${res.status}.` };
+      const j = await res.json().catch(() => ({}));
+      if (!j || typeof j !== 'object' || !('version' in j || 'name' in j || 'caps' in j)) {
+        return { ok: false, error: 'Questo indirizzo non sembra un server Armony.' };
+      }
+      return { ok: true, url: clean, version: String(j.version || ''), name: String(j.name || '') };
+    } catch {
+      return { ok: false, error: 'Impossibile raggiungere il server Armony.' };
+    }
+  });
+
+  ipcMain.handle('launcher:connect', (_ev, { url, name }) => {
+    const clean = store.setServerUrl(url, name);
+    if (!clean) return { ok: false };
+    if (launcherWin && !launcherWin.isDestroyed()) launcherWin.close();
+    if (!mainWin || mainWin.isDestroyed()) createMainWindow();
+    else {
+      showMain();
+      loadActiveServer();
+    }
+    return { ok: true, url: clean };
+  });
+
+  ipcMain.handle('launcher:remove', (_ev, url) => {
+    store.removeRecent(url);
+    return { recentServers: store.get('recentServers') || [] };
+  });
+
+  // Mini-Player IPC
+  ipcMain.handle('mini:state', () => ({
+    mode: store.get('miniMode') || 'strip',
+    alwaysOnTop: Boolean(store.get('miniAlwaysOnTop')),
+    player: playerState,
+  }));
+
+  ipcMain.on('mini:command', (_ev, { cmd, arg }) => {
+    if (['toggle', 'prev', 'next', 'seek', 'like'].includes(cmd)) {
+      sendCommand(cmd, arg);
+    }
+  });
+
+  ipcMain.handle('mini:mode:next', () => {
+    const curMode = store.get('miniMode') || 'strip';
+    const next = MiniLayout.nextMode(curMode);
+    store.set({ miniMode: next });
+    if (miniWin && !miniWin.isDestroyed()) {
+      const curBounds = miniWin.getBounds();
+      const work = workAreaFor(curBounds);
+      const anchor = MiniLayout.anchorFor(curBounds, work);
+      const sz = MiniLayout.sizeFor(next, store.get('miniSquareSide') || 240);
+      const resized = MiniLayout.fitInto(MiniLayout.resizeAround(curBounds, sz.width, sz.height, anchor), work);
+      miniWin.setResizable(next === 'square');
+      miniWin.setBounds(resized, true);
+      const nextPlaces = { ...(store.get('miniPlaces') || {}), [next]: resized };
+      store.set({ miniPlaces: nextPlaces });
+    }
+    const payload = { mode: next, alwaysOnTop: Boolean(store.get('miniAlwaysOnTop')), player: playerState };
+    pushMiniUpdate();
+    return payload;
+  });
+
+  ipcMain.handle('mini:pin:toggle', () => {
+    const next = !store.get('miniAlwaysOnTop');
+    store.set({ miniAlwaysOnTop: next });
+    if (miniWin && !miniWin.isDestroyed()) miniWin.setAlwaysOnTop(next);
+    return { mode: store.get('miniMode') || 'strip', alwaysOnTop: next, player: playerState };
+  });
+
+  ipcMain.on('mini:show-main', () => showMain());
+  ipcMain.on('mini:close', () => {
+    if (miniWin && !miniWin.isDestroyed()) miniWin.close();
+  });
+
+  // Stato player dal renderer Armony
+  ipcMain.on('player:state', (_ev, st) => {
+    const prevKey = `${playerState.title}|${playerState.artist}|${playerState.playing}`;
+    playerState = { ...playerState, ...st };
+    const nextKey = `${playerState.title}|${playerState.artist}|${playerState.playing}`;
+    if (prevKey !== nextKey) rebuildTrayMenu();
+    pushMiniUpdate();
+  });
+
+  // Ponte di login & sync (Spotify + YouTube Music, zero Client ID)
+  const emitProgress = msg => {
+    if (mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('bridge:progress', String(msg || ''));
+    }
+  };
+
+  ipcMain.handle('bridge:login', async (_ev, { svc, serverUrl, token }) => {
+    const allowedOrigin = activeOrigin();
+    if (svc === 'ytm') {
+      return Bridge.loginYtm(mainWin, { serverUrl, token, allowedOrigin }, emitProgress);
+    }
+    if (svc === 'spotify') {
+      return Bridge.loginOrSyncSpotify(mainWin, { serverUrl, token, allowedOrigin, silent: false }, emitProgress);
+    }
+    throw new Error('Servizio non supportato.');
+  });
+
+  ipcMain.handle('bridge:sync', async (_ev, { svc, serverUrl, token, silent }) => {
+    const allowedOrigin = activeOrigin();
+    if (svc === 'spotify') {
+      return Bridge.loginOrSyncSpotify(mainWin, { serverUrl, token, allowedOrigin, silent: Boolean(silent) }, emitProgress);
+    }
+    throw new Error('Sync non supportata per questo servizio.');
+  });
+
+  ipcMain.handle('bridge:logout', async (_ev, { svc }) => Bridge.logoutService(svc));
+}
+
+// Single-instance lock
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => showMain());
+
+  app.whenReady().then(() => {
+    store = new Store(app.getPath('userData'));
+    registerIpc();
+    createTray();
+    createMainWindow();
+    registerShortcuts();
+    setupAutoSync();
+
+    app.on('activate', () => showMain());
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    if (autoSyncTimer) clearInterval(autoSyncTimer);
+  });
+
+  app.on('will-quit', () => {
+    globalShortcut.unregisterAll();
+  });
+
+  app.on('window-all-closed', () => {
+    if (!store || !store.get('closeToTray')) {
+      app.quit();
+    }
+  });
+}
