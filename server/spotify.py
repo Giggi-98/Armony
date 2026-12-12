@@ -481,11 +481,41 @@ def api_oauth_sync():
 
 
 # ================= Gestione unificata playlist esterne (Spotify + YouTube Music) =================
+def _fed_index():
+    """Indice leggero dei brani presenti sui server federati attivi (trabocco automatico quando mancano in locale)."""
+    nodes = {r["id"]: (r["name"] or "Server", r["owner"] or "") for r in db.all_("SELECT id, name, owner FROM fed_nodes WHERE state = 'attivo'")}
+    if not nodes:
+        return {}
+    idx = {}
+    for r in db.all_("SELECT node, id, data FROM fed_catalog"):
+        if r["node"] not in nodes:
+            continue
+        try:
+            d = json.loads(r["data"] or "{}")
+        except ValueError:
+            continue
+        k = importa.nt(f"{d.get('artist', '')} {d.get('title', '')}")
+        if k and k not in idx:
+            nname, nowner = nodes[r["node"]]
+            idx[k] = {
+                "id": f"rete:{r['node']}:{r['id']}",
+                "coverArt": f"rete|{r['node']}|{r['id']}" if d.get("cover") else "",
+                "duration": int(d.get("duration") or 0),
+                "fed": {"id": r["id"], "r": r["node"], "node": nname, "owner": nowner, "via": [], "off": False},
+            }
+    return idx
+
+
 def _resolve_ext_items(items):
-    """Confronta i brani della playlist esterna con Navidrome (in libreria) e ytm_matches (pronti in streaming)."""
+    """Confronta i brani della playlist esterna con Navidrome (locale), federazione (trabocco) e ytm_matches (streaming)."""
     lib = None
     try:
         lib = importa.lib()
+    except Exception:
+        pass
+    fed_idx = {}
+    try:
+        fed_idx = _fed_index()
     except Exception:
         pass
     out = []
@@ -496,15 +526,24 @@ def _resolve_ext_items(items):
         if nav_id:
             row["navId"] = nav_id
             in_lib += 1
-        elif not (row.get("ytm") or {}).get("vid"):
+        else:
             k = importa.nt(f"{row.get('artist', '')} {row.get('title', '')}")
-            hit = db.one("SELECT vid, duration FROM ytm_matches WHERE k = ?", k) if k else None
-            if hit:
-                row["id"] = "ytm:" + hit["vid"]
-                row["ytm"] = {"vid": hit["vid"]}
-                row["coverArt"] = "ytm|" + hit["vid"]
-                if not row.get("duration") and hit["duration"]:
-                    row["duration"] = hit["duration"]
+            fhit = fed_idx.get(k) if k else None
+            if fhit:
+                row["id"] = fhit["id"]
+                row["fed"] = fhit["fed"]
+                if fhit["coverArt"]:
+                    row["coverArt"] = fhit["coverArt"]
+                if not row.get("duration") and fhit["duration"]:
+                    row["duration"] = fhit["duration"]
+            elif not (row.get("ytm") or {}).get("vid"):
+                hit = db.one("SELECT vid, duration FROM ytm_matches WHERE k = ?", k) if k else None
+                if hit:
+                    row["id"] = "ytm:" + hit["vid"]
+                    row["ytm"] = {"vid": hit["vid"]}
+                    row["coverArt"] = "ytm|" + hit["vid"]
+                    if not row.get("duration") and hit["duration"]:
+                        row["duration"] = hit["duration"]
         out.append(row)
     return out, in_lib
 

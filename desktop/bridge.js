@@ -915,9 +915,19 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
 
         if (!capturedBearer) return;
 
-        // Lascia fino a 12s al Web Player (senza throttling in background) per emettere client-token + libraryV3/fetchLibraryTracks in CDP
-        const pfWarm = pfStore.playlistMetas.size > 0 || pfStore.likedMap.size > 0 || (capturedHeaders['client-token'] && pfOpsByName.size >= 2);
-        if (!pfWarm && elapsed < 12000) return;
+        // Se Spotify dopo il login ha aperto la home (open.spotify.com/) invece di /collection/tracks, spostati lì una volta
+        if (!curUrl.includes('/collection/tracks') && !triedCollectionRefresh && elapsed > 1200) {
+          triedCollectionRefresh = true;
+          win.loadURL(SPOTIFY_COLLECTION_URL, { userAgent: ua }).catch(() => {});
+          return;
+        }
+
+        // Aspetta davvero i dati della libreria (libraryV3 / fetchLibraryTracks), MAI partire su profileAttributes/accountAttributes!
+        const hasLibData = pfStore.playlistMetas.size > 0 || pfStore.likedMap.size > 0;
+        const hasLibOps = pfOpsByName.has('libraryV3') || pfOpsByName.has('fetchLibraryTracks');
+        if (!hasLibData && !hasLibOps && elapsed < 14000) return;
+        // Se è appena arrivata la prima risposta libreria, dai 1.5s extra così arrivano sia playlist che Brani che ti piacciono
+        if (hasLibData && !(pfStore.playlistMetas.size > 0 && pfStore.likedMap.size > 0) && elapsed < 5000) return;
 
         syncing = true;
         let libData = null;

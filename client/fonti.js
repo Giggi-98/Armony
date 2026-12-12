@@ -34,6 +34,9 @@ const Fonti = (() => {
           if (g?.song?.id) return norm(g.song, s.id);
         } catch {}
       }
+      if (item.fed) {
+        return { id: item.id || ('rete:' + item.fed.r + ':' + item.fed.id), title: item.title || 'Senza titolo', artist: item.artist || '', album: item.album || '', duration: Number(item.duration) || 0, coverArt: item.coverArt || '', serverId: s.id, fed: item.fed };
+      }
       if (item.ytm?.vid || String(item.id || '').startsWith('ytm:')) return track(item);
       const r = await dlApi('/api/ytm/resolve', { method: 'POST', body: JSON.stringify({ title: item.title, artist: item.artist, album: item.album, duration: item.duration }) });
       item.id = r.id; item.ytm = r.ytm; item.coverArt = r.coverArt;
@@ -47,6 +50,7 @@ const Fonti = (() => {
         if (i === startIdx) { q.push(first); continue; }
         const it = rawList[i];
         if (it.navId || it.inLib) q.push({ id: it.navId || it.inLib, title: it.title, artist: it.artist, album: it.album, duration: it.duration || 0, coverArt: it.coverArt || '', serverId: s.id });
+        else if (it.fed) q.push({ id: it.id || ('rete:' + it.fed.r + ':' + it.fed.id), title: it.title, artist: it.artist, album: it.album, duration: it.duration || 0, coverArt: it.coverArt || '', serverId: s.id, fed: it.fed });
         else if (it.ytm?.vid || String(it.id || '').startsWith('ytm:')) q.push(track(it));
       }
       const newIdx = Math.max(0, q.findIndex(x => x.id === first.id));
@@ -268,7 +272,7 @@ const Fonti = (() => {
         <div class="catlist" id="exList">${trs.map((t, i) => `<div class="catrow">
           <span class="mono-num" style="width:26px;text-align:right;color:var(--muted);font-size:.82rem">${String(i + 1).padStart(2, '0')}</span>
           <span class="catart">${t.coverArt ? imgTag(t.coverArt, 80, sid()) : ic('album')}<button class="catprev" data-ep="${i}" aria-label="Ascolta ${esc(t.title)}">${ic('play', true)}</button></span>
-          <span class="grow"><b>${esc(t.title)} ${t.navId ? '<span class="tag ok">libreria</span>' : '<span class="tag">streaming YTM</span>'}</b>
+          <span class="grow"><b>${esc(t.title)}${typeof fedMark === 'function' ? fedMark(t) : ''} ${t.navId ? '<span class="tag ok">libreria</span>' : t.fed ? `<span class="tag fed-tag">${ic('globe')} ${esc(t.fed.node || 'federazione')}</span>` : '<span class="tag">streaming YTM</span>'}</b>
             <small>${esc(t.artist)}${t.album ? ' · ' + esc(t.album) : ''}${t.duration ? ' · ' + fmt(t.duration) : ''}</small></span>
           ${!t.navId ? `<button class="icon-btn" data-em="${i}" title="Versione sbagliata?">${ic('repeat')}</button>` : ''}
         </div>`).join('') || '<div class="empty">Playlist vuota.</div>'}</div>`;

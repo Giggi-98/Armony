@@ -681,7 +681,7 @@ const _songRow = (t, i, opts, cur, art, alb) => {
     <div class="song ${art ? '' : 'noart'} ${cur && key(cur) === key(t) ? 'now' : ''}" data-act="${opts.queue ? 'qplay' : 'play'}" data-i="${i}" data-tid="${esc(t.id)}">
       <span class="n">${String(n).padStart(2, '0')}</span>
       <span class="thumb">${art ? imgTag(t.coverArt, 84, t.serverId) : ''}</span>
-      <span class="t"><b>${Offline.has(t) ? '<span class="badge-off" title="Disponibile offline"></span>' : ''}${esc(t.title)}</b><small>${esc(t.artist)}</small></span>
+      <span class="t"><b>${Offline.has(t) ? '<span class="badge-off" title="Disponibile offline"></span>' : ''}${esc(t.title)}${fedMark(t)}</b><small>${esc(t.artist)}</small></span>
       ${alb ? `<span class="al">${t.album ? `<span${t.albumId ? ` data-act="album" data-id="${esc(t.albumId)}"` : ''}>${esc(t.album)}</span>` : ''}</span>` : ''}
       <span class="d">${fmt(t.duration)}</span>
       <span class="acts">
@@ -1484,6 +1484,7 @@ function netTrack(x, nodes) {
 }
 // "su Casa di Marco · via Lucia": di chi è il brano e da chi passa
 const netSrc = f => `su ${esc(f.node)}${f.owner ? ` di ${esc(f.owner)}` : ''}${f.via.length ? ` · via ${f.via.map(esc).join(', ')}` : ''}${f.off ? ' · ora non raggiungibile' : ''}`;
+const fedMark = t => t?.fed ? `<span class="fed-mark" title="Federazione · ${netSrc(t.fed)}" aria-label="In streaming da server federato (${esc(t.fed.node || 'rete')})">${ic('globe')}</span>` : '';
 async function netCopy(tracks) {
   if (!access().download) return toast('La copia nella tua libreria richiede il permesso di download.');
   let ok = 0;
@@ -2857,7 +2858,7 @@ function ctlShuffle() {
 function ctlRepeat() { S.repeat = { off: 'all', all: 'one', one: 'off' }[S.repeat]; store.set('repeat', S.repeat); paintButtons(); }
 function updateNowPlaying() {
   const t = currentTrack();
-  $('#npT').textContent = t ? t.title : 'Niente in riproduzione';
+  $('#npT').innerHTML = t ? `${esc(t.title)}${fedMark(t)}` : 'Niente in riproduzione';
   $('#npA').innerHTML = t ? esc(t.artist) + (t.album ? `<span class="npalb"> · ${esc(t.album)}</span>` : '') : esc(Jam.role === 'guest' ? 'In attesa dell\'host della Jam' : 'Scegli un album o una playlist');  // sul telefono solo l'artista
   $('#disc').innerHTML = t && t.coverArt && srv(t.serverId) ? `<img src="${esc(coverUrl(t.coverArt, 80, t.serverId))}" alt="" onerror="this.outerHTML='<div class=lbl></div>'">` : '<div class="lbl"></div>';
   // telecomando: sotto il titolo il dispositivo che suona (come la riga verde di Spotify)
@@ -3299,8 +3300,8 @@ async function vNow() {
       <div class="np-art mobile-only">${t.coverArt && srv(t.serverId) ? `<img src="${esc(coverUrl(t.coverArt, 600, t.serverId))}" alt="">` : `<span>${ic('album')}</span>`}</div>
       <div class="bigdisc ${isPlaying() ? 'spin' : ''}" id="bigdisc"><canvas id="viz" width="640" height="640"></canvas>
         <div class="rec">${t.coverArt && srv(t.serverId) ? `<img src="${esc(coverUrl(t.coverArt, 600, t.serverId))}" alt="">` : '<div class="lbl"></div>'}</div></div>
-      <div class="now-title"><h1>${esc(t.title)}</h1><button class="icon-btn now-star" id="nowStar" aria-label="Preferito"></button>${typeof Viz !== 'undefined' ? `<button class="icon-btn mobile-only" id="nowVizM" aria-label="Visualizzatore" title="Visualizzatore">${ic('viz')}</button>` : ''}${t.web ? '' : `<button class="icon-btn now-lyr mobile-only" data-act="lyropen" aria-label="Testo" title="Testo">${ic('mic')}</button>`}</div>
-      <p class="sub now-meta">${t.artists ? t.artists.map(a => `<a class="ar" href="#/artista/${encodeURIComponent(a.id)}">${esc(a.name)}</a>`).join(', ') : t.artistId ? `<a href="#/artista/${encodeURIComponent(t.artistId)}">${esc(t.artist)}</a>` : esc(t.artist)}${t.album ? ` · ${t.albumId ? `<a href="#/album/${encodeURIComponent(t.albumId)}">${esc(t.album)}</a>` : esc(t.album)}` : ''}</p>
+      <div class="now-title"><h1>${esc(t.title)}${fedMark(t)}</h1><button class="icon-btn now-star" id="nowStar" aria-label="Preferito"></button>${typeof Viz !== 'undefined' ? `<button class="icon-btn mobile-only" id="nowVizM" aria-label="Visualizzatore" title="Visualizzatore">${ic('viz')}</button>` : ''}${t.web ? '' : `<button class="icon-btn now-lyr mobile-only" data-act="lyropen" aria-label="Testo" title="Testo">${ic('mic')}</button>`}</div>
+      <p class="sub now-meta">${t.artists ? t.artists.map(a => `<a class="ar" href="#/artista/${encodeURIComponent(a.id)}">${esc(a.name)}</a>`).join(', ') : t.artistId ? `<a href="#/artista/${encodeURIComponent(t.artistId)}">${esc(t.artist)}</a>` : esc(t.artist)}${t.album ? ` · ${t.albumId ? `<a href="#/album/${encodeURIComponent(t.albumId)}">${esc(t.album)}</a>` : esc(t.album)}` : ''}${t.fed ? ` <span class="tag fed-tag">${ic('globe')} ${netSrc(t.fed)}</span>` : ''}</p>
       <div class="row now-acts">
         <button class="btn sm" data-act="nowmore">${ic('more')} Azioni</button>
         ${typeof Viz !== 'undefined' ? `<button class="btn sm" id="nowVizBtn">${ic('viz')} Visualizzatore</button>` : ''}
