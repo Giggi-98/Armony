@@ -5486,7 +5486,7 @@ async function refreshApk() {
        <div class="row" style="margin-bottom:var(--s5)">
          <a class="btn primary" href="${esc(deskUrl('armony-desktop.exe'))}">${ic('down')} Scarica per Windows (.exe)</a>
          <a class="btn" href="${esc(deskUrl('armony-desktop.AppImage'))}">${ic('down')} Scarica per Linux (.AppImage)</a>
-         <a class="btn" href="${esc(deskUrl('armony-desktop.deb'))}">${ic('down')} Scarica per Debian / Ubuntu (.deb)</a>
+         <a class="btn" href="${esc(deskUrl('armony-desktop.deb'))}">${ic('down')} Debian / Ubuntu (.deb)</a>
        </div>
        <h3 style="margin:0 0 var(--s1)">App web per iPhone, iPad e Mac</h3>
        <p class="sub">Apri l’indirizzo HTTPS del tuo server in Safari. Su iPhone e iPad, scegli <b>Condividi → Aggiungi alla schermata Home</b> e attiva <b>Apri come app web</b> quando disponibile. Su macOS Sonoma o successivo, scegli <b>File → Aggiungi al Dock</b>.</p>` : '');

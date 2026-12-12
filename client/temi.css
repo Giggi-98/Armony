@@ -657,6 +657,7 @@ h3{font-size:.95rem;font-weight:700;line-height:1.25;margin:0 0 var(--s2)}
 @media (hover:hover) and (pointer:fine){.sw-nav:not(.on):hover{background:var(--surface);color:var(--ink)}}
 
 .sw-main{min-width:0;max-width:820px}
+#apkBox .btn{max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;text-align:center}
 .sw-pane{display:none}
 .sw-pane.on{display:block}
 .sw-phead{display:flex;align-items:center;gap:10px;margin-bottom:var(--s4)}
