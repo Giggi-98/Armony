@@ -566,7 +566,8 @@ async function fetchViaPathfinder(bearer, extraHeaders, pfStore, pfOpsByName, wi
   }
 
   if (!playlists.length) {
-    throw new Error('Impossibile leggere la libreria via Pathfinder');
+    const opsList = [...pfOpsByName.keys()].slice(0, 6).join(',') || 'nessuna';
+    throw new Error(`Pathfinder vuoto (ops=${opsList}, metas=${pfStore.playlistMetas.size}, liked=${pfStore.likedMap.size}, ct=${extraHeaders['client-token'] ? 'si' : 'no'})`);
   }
   return { accountName, playlists };
 }
@@ -672,6 +673,13 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
   const ua = chromeUserAgent(ses.getUserAgent());
   ses.setUserAgent(ua);
 
+  // Su nuovo accesso interattivo pulisci sempre cookie, cache e token vecchi di tentativi precedenti
+  if (!silent && !preferCollection) {
+    try {
+      await ses.clearStorageData();
+    } catch {}
+  }
+
   let capturedBearer = '';
   const capturedHeaders = { 'user-agent': ua };
   const pfStore = createPfStore();
@@ -699,7 +707,7 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
     callback({ requestHeaders: details.requestHeaders });
   };
 
-  const pfFilter = { urls: ['https://api-partner.spotify.com/pathfinder/*'] };
+  const pfFilter = { urls: ['https://*.spotify.com/pathfinder/*'] };
   const onBeforeReq = (details, callback) => {
     try {
       let postText = '';
@@ -742,6 +750,7 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
+        backgroundThrottling: false,
       },
     });
 
@@ -755,7 +764,7 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
           const req = params?.request;
           if (!req?.url) return;
           if (req.url.includes('.spotify.com/')) absorbHeaders(req.headers);
-          if (req.url.startsWith('https://api-partner.spotify.com/pathfinder/')) {
+          if (req.url.includes('/pathfinder/')) {
             const meta = parsePathfinderReq(req.url, req.method, req.postData || '');
             if (meta) {
               pfOpsByName.set(meta.opName, meta);
@@ -906,9 +915,9 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
 
         if (!capturedBearer) return;
 
-        // Lascia ~2.5s al Web Player per emettere client-token + libraryV3/fetchLibraryTracks in CDP
+        // Lascia fino a 12s al Web Player (senza throttling in background) per emettere client-token + libraryV3/fetchLibraryTracks in CDP
         const pfWarm = pfStore.playlistMetas.size > 0 || pfStore.likedMap.size > 0 || (capturedHeaders['client-token'] && pfOpsByName.size >= 2);
-        if (!pfWarm && elapsed < 3200) return;
+        if (!pfWarm && elapsed < 12000) return;
 
         syncing = true;
         let libData = null;

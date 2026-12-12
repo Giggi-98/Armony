@@ -170,15 +170,29 @@ function createMainWindow() {
       sandbox: true,
     },
   };
-  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
-    opts.x = saved.x;
-    opts.y = saved.y;
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) && Number.isFinite(saved.width) && Number.isFinite(saved.height)) {
+    const displays = screen.getAllDisplays();
+    const visible = displays.some(d => {
+      const b = d.workArea;
+      return saved.x + saved.width > b.x + 80 && saved.x < b.x + b.width - 80 && saved.y + saved.height > b.y + 80 && saved.y < b.y + b.height - 80;
+    });
+    if (visible) {
+      opts.x = Math.round(saved.x);
+      opts.y = Math.round(saved.y);
+    }
+    opts.width = Math.max(820, Math.round(saved.width));
+    opts.height = Math.max(560, Math.round(saved.height));
   }
 
   mainWin = new BrowserWindow(opts);
   if (store.get('windowMaximized') && !store.get('startMinimized')) {
     mainWin.maximize();
   }
+
+  mainWin.webContents.on('dom-ready', () => {
+    if (!mainWin || mainWin.isDestroyed()) return;
+    mainWin.webContents.executeJavaScript(`document.documentElement.dataset.desktop=${JSON.stringify(process.platform)};`).catch(() => {});
+  });
 
   // Sicurezza navigazione: i link esterni si aprono nel browser di sistema, mai nella finestra con preload
   mainWin.webContents.setWindowOpenHandler(({ url }) => {
@@ -203,23 +217,32 @@ function createMainWindow() {
 
   // Se siamo sul launcher, monta il preload del launcher solo su file://launcher.html
   // (con un unico BrowserWindow usiamo launcherWindow dedicato oppure preload differenziato)
-  const saveBounds = () => {
+  let saveTimer = null;
+  const saveBoundsNow = () => {
     if (!mainWin || mainWin.isDestroyed()) return;
     const isMax = mainWin.isMaximized();
-    const patch = { windowMaximized: isMax };
-    if (!isMax) patch.windowBounds = mainWin.getBounds();
-    store.set(patch);
+    const normal = typeof mainWin.getNormalBounds === 'function' ? mainWin.getNormalBounds() : mainWin.getBounds();
+    store.set({
+      windowMaximized: isMax,
+      windowBounds: { x: normal.x, y: normal.y, width: normal.width, height: normal.height },
+    });
+  };
+  const saveBounds = () => {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveBoundsNow, 250);
   };
   mainWin.on('resize', saveBounds);
   mainWin.on('move', saveBounds);
+  mainWin.on('maximize', saveBoundsNow);
+  mainWin.on('unmaximize', saveBoundsNow);
 
   mainWin.on('close', ev => {
+    saveBoundsNow();
     if (!isQuitting && store.get('closeToTray')) {
       ev.preventDefault();
       mainWin.hide();
       return;
     }
-    saveBounds();
   });
 
   mainWin.on('closed', () => {
@@ -548,6 +571,67 @@ function registerIpc() {
   });
 
   ipcMain.handle('bridge:logout', async (_ev, { svc }) => Bridge.logoutService(svc));
+
+  ipcMain.handle('desktop:update:check', async () => checkDesktopUpdate(true));
+  ipcMain.handle('desktop:openExternal', async (_ev, rawUrl) => {
+    const u = String(rawUrl || '');
+    if (!/^https:\/\/github\.com\/Giggi-98\/Armony\//i.test(u)) return { ok: false };
+    await shell.openExternal(u);
+    return { ok: true };
+  });
+}
+
+let updateTimer = null;
+let latestUpdate = null;
+
+function compareSemver(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
+async function checkDesktopUpdate(force = false) {
+  const cur = app.getVersion() || pkg.version || '0.0.0';
+  if (!force && latestUpdate && Date.now() - latestUpdate.checkedAt < 15 * 60 * 1000) return latestUpdate;
+  try {
+    const r = await fetch('https://api.github.com/repos/Giggi-98/Armony/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': `Armony-Desktop/${cur}` },
+    });
+    if (!r.ok) return { current: cur, available: false };
+    const rel = await r.json();
+    const tag = String(rel.tag_name || '').trim();
+    const latest = tag.replace(/^v/i, '');
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const pick = re => (assets.find(a => re.test(String(a.name || ''))) || {}).browser_download_url || '';
+    const dlUrl = process.platform === 'win32'
+      ? (pick(/armony-desktop-v.*-setup\.exe$/i) || pick(/armony-desktop\.exe$/i) || rel.html_url || '')
+      : (pick(/armony-desktop-v.*\.AppImage$/i) || pick(/armony-desktop\.AppImage$/i) || rel.html_url || '');
+    const available = Boolean(latest && compareSemver(latest, cur) > 0 && dlUrl);
+    latestUpdate = {
+      current: cur,
+      latest,
+      tag,
+      available,
+      downloadUrl: dlUrl,
+      releaseUrl: rel.html_url || 'https://github.com/Giggi-98/Armony/releases/latest',
+      checkedAt: Date.now(),
+    };
+    if (available && mainWin && !mainWin.isDestroyed()) {
+      mainWin.webContents.send('desktop:update', latestUpdate);
+    }
+    return latestUpdate;
+  } catch {
+    return { current: cur, available: false };
+  }
+}
+
+function setupUpdateChecker() {
+  setTimeout(() => checkDesktopUpdate(false).catch(() => {}), 6000);
+  if (updateTimer) clearInterval(updateTimer);
+  updateTimer = setInterval(() => checkDesktopUpdate(true).catch(() => {}), 4 * 60 * 60 * 1000);
 }
 
 // Single-instance lock
@@ -564,13 +648,22 @@ if (!gotLock) {
     createMainWindow();
     registerShortcuts();
     setupAutoSync();
+    setupUpdateChecker();
 
     app.on('activate', () => showMain());
   });
 
   app.on('before-quit', () => {
     isQuitting = true;
+    if (mainWin && !mainWin.isDestroyed()) {
+      try {
+        const isMax = mainWin.isMaximized();
+        const normal = typeof mainWin.getNormalBounds === 'function' ? mainWin.getNormalBounds() : mainWin.getBounds();
+        store.set({ windowMaximized: isMax, windowBounds: { x: normal.x, y: normal.y, width: normal.width, height: normal.height } });
+      } catch {}
+    }
     if (autoSyncTimer) clearInterval(autoSyncTimer);
+    if (updateTimer) clearInterval(updateTimer);
   });
 
   app.on('will-quit', () => {

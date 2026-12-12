@@ -16,6 +16,14 @@ contextBridge.exposeInMainWorld('ARMONY_DESKTOP', {
   openServerPicker: () => ipcRenderer.invoke('desktop:server:picker'),
   toggleMini: () => ipcRenderer.invoke('desktop:mini:toggle'),
   setTheme: isLight => ipcRenderer.send('desktop:theme', Boolean(isLight)),
+  checkUpdate: () => ipcRenderer.invoke('desktop:update:check'),
+  openExternal: url => ipcRenderer.invoke('desktop:openExternal', url),
+  onUpdate: cb => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = (_ev, info) => cb(info);
+    ipcRenderer.on('desktop:update', handler);
+    return () => ipcRenderer.removeListener('desktop:update', handler);
+  },
 
   login: (svc, ctx = {}) => {
     const s = safeSvc(svc);

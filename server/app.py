@@ -1105,8 +1105,10 @@ def live_stream():
     # presenza e attività di tutto il server: chi si collega vede subito chi sta ascoltando
     with alock:
         recent = [act_pub(a) for a in acts]
+    san_ts, san_full = sanifica_meta()
     hello = json.dumps({**hello, "presence": pres_all(), "activity": [a for a in recent if pres_who(a["user"])[0]],
-                        "share": pres_who(u)[0], "now": time.time(), "radio": radio.all_summaries()})
+                        "share": pres_who(u)[0], "now": time.time(), "radio": radio.all_summaries(),
+                        "sanifica_ts": san_ts, "sanifica_full": san_full})
     if (not old or hb) and not oss:  # dopo un fantasma "join" dice agli altri di dimenticare lo stato vecchio
         live_put(u, {"type": "join", "device": dev, "name": name}, skip=dev)
     if primo and not oss:
@@ -1288,6 +1290,24 @@ def pres_entry(u, st, now=None):
             "position": round(pos, 1), "duration": st.get("duration") or t.get("duration") or 0, "rate": rate,
             "track": {k: t[k] for k in PRES_TRACK if k in t}, "since": round(now - st["at"]),
             "radio": {k: str(rd[k])[:200] for k in ("id", "name", "r") if rd.get(k)} if rd else None}
+
+
+def reset_live_state():
+    """Svuota lo stato di ascolto in corso («In ascolto ora») e il feed attività dopo una sanificazione completa."""
+    with llock:
+        lstates.clear()
+    with alock:
+        acts.clear()
+
+
+def sanifica_meta():
+    r_ts = db.one("SELECT value FROM settings WHERE key = 'sanifica_ts'")
+    r_full = db.one("SELECT value FROM settings WHERE key = 'sanifica_full'")
+    try:
+        ts = float(r_ts["value"]) if r_ts and r_ts["value"] else 0.0
+    except ValueError:
+        ts = 0.0
+    return ts, (r_full["value"] == "1") if r_full else False
 
 
 def pres_all():

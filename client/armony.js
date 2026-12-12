@@ -6097,6 +6097,7 @@ async function sanificaSheet() {
         <label class="check"><input type="checkbox" id="sanOrph"><span>Includi brani fuori da ogni playlist (${info.orphan_tracks} brani · ${mb(info.orphan_bytes)})</span></label>
       </div>
       <label class="check"><input type="checkbox" id="sanDelPl" checked><span>Elimina anche le playlist Navidrome selezionate<small>Le playlist sincronizzate Spotify restano intatte nella libreria in streaming.</small></span></label>
+      <label class="check"><input type="checkbox" id="sanClearState"><span>Azzera anche cronologia, «Continua dove eri rimasto», «Fatti per te» e cache su tutti i dispositivi<small>Web, Desktop e App Android ricevono il reset in contemporanea (o appena si ricollegano).</small></span></label>
       ${exts.length ? `<details class="conn-more"><summary>Opzionale: rimuovi anche playlist sincronizzate Spotify / YTM (${exts.length})</summary>
         <div style="max-height:150px;overflow-y:auto;margin-top:8px">${exts.map(x => `<label class="check" style="padding:3px 0"><input type="checkbox" class="san-ext" value="${esc(x.id)}"><span>${esc(x.name)}<small>${x.svc === 'spotify' ? 'Spotify' : 'YouTube Music'} · ${x.total} brani</small></span></label>`).join('')}</div></details>` : ''}
       <label class="f"><span>Scrivi <code>SANIFICA</code> per confermare l'eliminazione irreversibile dei file audio</span><input type="text" id="sanConf" placeholder="SANIFICA" autocomplete="off"></label>
@@ -6106,10 +6107,14 @@ async function sanificaSheet() {
     const mode = d.querySelector('input[name="sanMode"]:checked')?.value || 'playlists';
     $('#sanPlWrap').hidden = mode === 'all';
     const okConf = ($('#sanConf').value || '').trim().toUpperCase() === 'SANIFICA';
-    const hasTarget = mode === 'all' || d.querySelectorAll('.san-pl:checked').length > 0 || $('#sanOrph')?.checked || d.querySelectorAll('.san-ext:checked').length > 0;
+    const hasTarget = mode === 'all' || $('#sanClearState')?.checked || d.querySelectorAll('.san-pl:checked').length > 0 || $('#sanOrph')?.checked || d.querySelectorAll('.san-ext:checked').length > 0;
     $('#sanGo').disabled = !(okConf && hasTarget);
   };
-  d.querySelectorAll('input[name="sanMode"], .san-pl, .san-ext, #sanOrph').forEach(el => el.onchange = syncUi);
+  d.querySelectorAll('input[name="sanMode"]').forEach(el => el.addEventListener('change', () => {
+    if (el.checked && el.value === 'all' && $('#sanClearState')) $('#sanClearState').checked = true;
+    syncUi();
+  }));
+  d.querySelectorAll('.san-pl, .san-ext, #sanOrph, #sanClearState').forEach(el => el.onchange = syncUi);
   $('#sanConf').oninput = syncUi;
   $('#sanAll').onclick = () => { d.querySelectorAll('.san-pl').forEach(c => c.checked = true); syncUi(); };
   $('#sanNone').onclick = () => { d.querySelectorAll('.san-pl').forEach(c => c.checked = false); syncUi(); };
@@ -6128,6 +6133,7 @@ async function sanificaSheet() {
           include_orphans: !!$('#sanOrph')?.checked,
           keep_shared: !!$('#sanKeep')?.checked,
           delete_playlists: !!$('#sanDelPl')?.checked,
+          clear_state: !!$('#sanClearState')?.checked,
           delete_ext_ids,
         }),
       });
@@ -7182,9 +7188,11 @@ const Live = {
     if (m.type === 'radio') return Radio.recv(m);  // stazioni e ascoltatori della Jam Radio
     if (m.type === 'notifica') return Notif.recv(m);
     if (m.type === 'credenziali' && m.t && m.s) { const s = Live.srv(); if (s && !s.local) { s.tok = m.t; s.salt = m.s; persistServers(); toast('Password cambiata: questo dispositivo resta collegato.'); } return; }
+    if (m.type === 'sanifica') return applySanifica(Number(m.ts) || Date.now() / 1000, !!m.full);
     if (m.type === 'libreria') { emitSoon('libreria'); if (m.playlists) emitSoon('playlists'); return; }  // brani nuovi, playlist completate dal server
     if (m.type === 'hello') {
       this.helloAt = now; Presence.hello(m); Radio.hello(m);
+      if (m.sanifica_ts) applySanifica(Number(m.sanifica_ts), !!m.sanifica_full);
       this.off = null; if (m.now) this.seenOff(m.now * 1000, now); arr(m.states).forEach(x => x.at && this.seenOff(x.at * 1000, now));
       this.devices = new Map(arr(m.devices).map(d => [d.device, d.name]));
       this.states = new Map(arr(m.states).map(s => [s.device, { ...s, recvAt: now }]));
@@ -7688,6 +7696,31 @@ function wirePlayer() {
 // barra laterale su schermo largo (calibrata su ShadeTube Sidebar::refresh):
 // intestazione «Playlist» con tasto + rapido (Nuova / Importa Spotify / Link), «Preferiti» fissato in cima
 // col contatore mono, cartelle e playlist pronte per il drag-and-drop
+async function applySanifica(ts, full) {
+  const prev = Number(store.get('sanificaTs', 0));
+  if (!ts || ts <= prev) return;
+  store.set('sanificaTs', ts);
+  _likedCount = null;
+  if (full) {
+    try { Engine.el.pause(); Engine.el.removeAttribute('src'); Engine.el.load(); } catch {}
+    S.queue = []; S.index = -1;
+    try { localStorage.removeItem('armony:queue'); localStorage.removeItem('armony:qsyncSaved'); localStorage.removeItem('armony:histSeq'); } catch {}
+    persistQueue();
+    await DB.clear('history').catch(() => {});
+    await ACache.clear().catch(() => {});
+    await DB.clear('offline').catch(() => {});
+    try { Offline.keys.clear(); } catch {}
+    try { Presence.hello({ presence: [], activity: [] }); } catch {}
+    try { Live.target = null; Live.states.clear(); } catch {}
+    updateNowPlaying();
+    emit('queue');
+    toast('Libreria sanificata dal server: coda, cronologia e cache azzerate.');
+  }
+  emit('playlists');
+  emit('libreria');
+  sidePlaylists();
+  route();
+}
 let _likedCount = null;
 async function sidePlaylists() {
   const box = $('#sidePl'); if (!box) return;
@@ -7734,6 +7767,23 @@ async function sidePlaylists() {
   if (typeof Palette !== 'undefined' && Palette.wireSidebarDrops) Palette.wireSidebarDrops(box);
 }
 async function boot() {
+  if (window.ARMONY_DESKTOP?.platform) {
+    document.documentElement.dataset.desktop = window.ARMONY_DESKTOP.platform;
+    const showDeskUpd = info => {
+      if (!info?.available || !info.downloadUrl) return;
+      const right = $('.tb-right');
+      if (right && !$('#tbDeskUpd')) {
+        const btn = document.createElement('button');
+        btn.id = 'tbDeskUpd'; btn.type = 'button'; btn.className = 'tb-upd';
+        btn.innerHTML = `${ic('down')}<span>Aggiorna App v${esc(info.latest)}</span>`;
+        btn.title = `Nuova versione Armony Desktop v${info.latest} disponibile (attuale v${info.current})`;
+        btn.onclick = () => window.ARMONY_DESKTOP.openExternal?.(info.downloadUrl);
+        right.prepend(btn);
+      }
+    };
+    window.ARMONY_DESKTOP.onUpdate?.(showDeskUpd);
+    window.ARMONY_DESKTOP.checkUpdate?.().then(showDeskUpd).catch(() => {});
+  }
   paintNav();
   $('#nav').addEventListener('click', e => { const b = e.target.closest('.ngrp'); if (b) navToggle(b.dataset.g); });
   Bus.addEventListener('playlists', sidePlaylists); sidePlaylists();

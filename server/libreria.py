@@ -642,6 +642,7 @@ def sanifica_run():
     include_orphans = bool(j.get("include_orphans"))
     keep_shared = bool(j.get("keep_shared", True))
     delete_playlists = bool(j.get("delete_playlists", True))
+    clear_state = bool(j.get("clear_state", mode == "all"))
     del_ext = [str(x) for x in (j.get("delete_ext_ids") or []) if isinstance(x, str) and x.strip()]
 
     try:
@@ -706,15 +707,35 @@ def sanifica_run():
         db.run("DELETE FROM ext_playlists WHERE id = ?", eid)
         deleted_ext += 1
 
+    if clear_state:
+        try:
+            db.run("DELETE FROM history")
+            db.run("DELETE FROM taste_weights")
+        except Exception:
+            pass
+        try:
+            A.federazione.nd_get("savePlayQueue")
+        except Exception:
+            pass
+        try:
+            A.reset_live_state()
+        except Exception:
+            pass
+
+    san_ts = time.time()
+    set_setting("sanifica_ts", str(san_ts))
+    set_setting("sanifica_full", "1" if clear_state else "0")
+
     if deleted_files or deleted_playlists:
         try:
             A.federazione.nd_get("startScan")
         except Exception:
             pass
-        try:
-            A.pres_put({"type": "libreria"})
-        except Exception:
-            pass
+    try:
+        A.pres_put({"type": "sanifica", "ts": san_ts, "full": clear_state})
+        A.pres_put({"type": "libreria", "playlists": True})
+    except Exception:
+        pass
 
     return jsonify(
         ok=True,
@@ -722,6 +743,8 @@ def sanifica_run():
         freed_bytes=freed_bytes,
         deleted_playlists=deleted_playlists,
         deleted_ext=deleted_ext,
+        cleared_state=clear_state,
+        sanifica_ts=san_ts,
         errors=errors[:20],
     )
 
