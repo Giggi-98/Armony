@@ -14,7 +14,7 @@ Il manuale completo, in italiano semplice, è [`LEGGIMI.md`](LEGGIMI.md).
 
 **Ascoltare**
 - Web app (si installa come app sul telefono e sul PC) e app Android, con lo stesso aspetto: Home, Cerca, Libreria, playlist, artisti con la discografia completa.
-- Qualità fino all'originale (FLAC), dissolvenza fra i brani, normalizzazione del volume, equalizzatore a 10 bande con modalità **automatica** che si regola su ogni brano, protezione dai gracchi, volume notte, timer.
+- Qualità fino all'originale (FLAC), dissolvenza fra i brani e **AutoMix DJ** (±6% beat-match), normalizzazione del volume e **Loudness 4 livelli** fino a −7 LUFS, equalizzatore a 10 bande (anche **automatico**), **AutoEq cuffie** su 8.850 modelli, **Crossfeed** Bauer/bs2b, **Riordino armonico** (Camelot + BPM), **SponsorBlock**, protezione dai gracchi, volume notte, timer.
 - Testi sincronizzati come Spotify (anche parola-per-parola e duetti, traslitterazione offline, Tap-to-Sync, Share Card e ricerca da una frase), visualizzatore a 4 modalità a tutto schermo (PC e telefono), mini-player Picture-in-Picture, **Theme Studio** con 10 temi curati, radio da un brano o da un artista, mix pronti e **mix del giorno** sui tuoi artisti preferiti.
 - **Cache dei brani** come Spotify: i prossimi della coda arrivano prima che servano e partono subito, anche senza rete. L'app si apre all'istante anche in 5G.
 - Sul telefono si usa come Spotify: mini lettore da scorrere, lettore a tutto schermo, menu del profilo, tieni premuto per il menu di un brano, coda con «Prossimi in coda» e brani simili quando finisce.
@@ -44,7 +44,8 @@ Il manuale completo, in italiano semplice, è [`LEGGIMI.md`](LEGGIMI.md).
 - **Notifiche**: campanella con importazioni e download finiti, Jam degli amici e dispositivi da approvare, anche come avvisi del telefono o del computer.
 - Album completi: le tracce che mancano compaiono al loro posto e si scaricano con un tocco.
 - **Radio da internet** pronte per tutti, cercate nel catalogo Radio Browser.
-- **Video**: i video scaricati con anteprime, «Continua a guardare» e un lettore che resta aperto mentre navighi.
+- **Video**: lettore video con modalità **Cinema**, **Ambilight**, sottotitoli `.vtt`/`.srt`, capitoli, posizione sincronizzata fra dispositivi, «Continua a guardare», mini-lettore flottante e **Video Mode** sincronizzato dentro *In riproduzione*.
+- **Scoperta e Statistiche**: **Daylist** per fascia oraria, **Smart Shuffle** con «Perché questo brano?», **Stazioni radio su misura**, **Personalizza Home**, grafico 12 mesi, heatmap 7×24, **Mappa del Mondo degli Artisti** (Equal Earth), **Wrapped Story** PNG `1080×1920` e **Jam Orbitale**.
 - Cartelle di playlist, come su Spotify.
 - Modifica di titoli, artisti e copertine; eliminazione dei brani; statistiche d'ascolto, tue e di tutto il server (quante volte è stato ascoltato ogni brano e da chi), con l'immagine da condividere tua e del gruppo.
 

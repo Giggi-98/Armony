@@ -292,7 +292,59 @@ def api_link():
         return jsonify(error=str(e)), 502
 
 
-# ================= Canale 3: OAuth PKCE Spotify opzionale (per playlist private e Mi piace live) =================
+# ================= Canale 3: Ponte App Desktop Armony (zero Client ID, 1 account Spotify per utente) =================
+@bp.get("/api/spotify/bridge/status")
+def api_bridge_status():
+    auth = ytmusic.load_auth(_user(), "spotify_bridge") or {}
+    return jsonify(
+        collegato=bool(auth.get("name")),
+        name=auth.get("name") or "",
+        last_sync=auth.get("last_sync") or 0,
+        playlists=auth.get("playlists") or 0,
+    )
+
+
+@bp.post("/api/spotify/bridge/sync")
+def api_bridge_sync():
+    """Riceve playlist e Mi piace sincronizzati dalla WebView dell'App Desktop Armony (zero Client ID)."""
+    j = request.get_json(silent=True) or {}
+    u = _user()
+    acc_name = str(j.get("account_name") or "Account Spotify").strip()[:120]
+    mode = j.get("mode") if j.get("mode") in ("stream", "download") else "stream"
+    playlists = j.get("playlists") or []
+    if not isinstance(playlists, list):
+        return jsonify(error="Formato playlist non valido"), 400
+    saved = []
+    for pl in playlists[:200]:
+        if not isinstance(pl, dict):
+            continue
+        pid = str(pl.get("id") or "").strip()[:80]
+        name = str(pl.get("name") or "").strip()[:200]
+        if not pid or not name:
+            continue
+        items = []
+        for tr in (pl.get("tracks") or [])[:2500]:
+            if not isinstance(tr, dict) or not tr.get("title"):
+                continue
+            items.append(_norm_item(tr.get("title"), tr.get("artist", ""), tr.get("album", ""),
+                                    int(tr.get("duration") or 0), tr.get("uri", ""), cover=tr.get("cover", "")))
+        if not items:
+            continue
+        eid, tot, added = _upsert_ext(u, "spotify", "desk:" + pid, name, items,
+                                      desc=str(pl.get("desc") or "")[:300], cover=str(pl.get("cover") or "")[:400],
+                                      mode=mode, auto_sync=0)
+        saved.append({"id": eid, "name": name, "total": tot, "added": added})
+    ytmusic.save_auth(u, "spotify_bridge", {"name": acc_name, "last_sync": time.time(), "playlists": len(saved)})
+    return jsonify(ok=True, account=acc_name, synced=len(saved), playlists=saved)
+
+
+@bp.delete("/api/spotify/bridge")
+def api_bridge_del():
+    ytmusic.del_auth(_user(), "spotify_bridge")
+    return jsonify(ok=True, collegato=False)
+
+
+# ================= OAuth PKCE Spotify (legacy/opzionale se SPOTIFY_CLIENT_ID è in .env) =================
 def _sp_token(user):
     auth = ytmusic.load_auth(user, "spotify")
     if not auth:

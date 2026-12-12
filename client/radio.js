@@ -428,6 +428,7 @@ async function vRadio() {
   [$('#rHere'), $('#rNet')].forEach(b => b && window.autoAnimate?.(b));
   // senza "me" l'accesso non è ancora finito: la pagina si ridisegna dopo (boot)
   if (WebRadio.ok()) WebRadio.load();
+  if (typeof Gusti !== 'undefined') Gusti.renderStationsSection();
   if (!Radio.ok()) { if (dlSrv()?.me) $('#rHere').innerHTML = '<p class="rempty">Questo server non ha ancora la Jam Radio: serve una versione più nuova di Armony.</p>'; return; }
   Radio.clock();
   Radio.paintAll(); Radio.load();

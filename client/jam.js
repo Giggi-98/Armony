@@ -761,6 +761,7 @@ async function vJam(sub = '') {
   $('#jSearchGo').onclick = doSearch; $('#jSearch').onkeydown = e => { if (e.key === 'Enter') doSearch(); };
   view.querySelectorAll('input[data-act="jamset"]').forEach(c => c.onclick = e => e.stopPropagation());
   view.querySelectorAll('input[data-act="jamset"]').forEach(c => c.onchange = () => Jam.action('jamset', c));
+  if (typeof StatsPro !== 'undefined') StatsPro.renderOrbitalJam(view);
 }
 function joinModeSeg(cur = 'sync', live) {
   return `<div class="seg" role="radiogroup" aria-label="Modalità di ascolto">

@@ -561,3 +561,104 @@ html.rail #sidePl a{justify-content:center;padding:6px}
 .prev-bar b{font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .prev-bar small{color:var(--accent-text);font:600 11px/1 var(--mono);white-space:nowrap}
 .toast-undo{margin-left:10px;padding:4px 10px;border-radius:99px;border:1px solid currentColor;background:none;color:var(--accent-text);font:700 12px/1 var(--body);cursor:pointer}
+
+/* ==================== AUDIO PRO (AutoEq, SponsorBlock, AutoMix, Smart Reorder) ==================== */
+.sb-seg{position:absolute;top:50%;transform:translateY(-50%);height:6px;border-radius:3px;background:color-mix(in srgb,#22c55e 75%,var(--accent));opacity:.85;pointer-events:none;z-index:2}
+.am-pill{background:var(--accent-soft)!important;color:var(--accent-text)!important;border-color:color-mix(in srgb,var(--accent) 55%,var(--line))!important;font-family:var(--mono);font-size:11px;letter-spacing:.06em}
+.sr-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:0 16px 14px}
+@media (max-width:700px){.sr-cols{grid-template-columns:1fr}}
+.sr-list{max-height:360px;overflow-y:auto;border:1px solid var(--line);border-radius:var(--r-m);background:var(--bg)}
+.sr-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid var(--line);font-size:.86rem}
+.sr-row:last-child{border-bottom:0}
+.sr-row .grow{flex:1;min-width:0}
+.sr-row b,.sr-row small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sr-row small{color:var(--muted);font-size:.76rem}
+
+/* ==================== FASE 6: VIDEO PRO, VIDEO MODE & DAYLIST ==================== */
+.vpage.theater{max-width:none}
+.vpage.theater .vstage{max-height:76vh}
+.vtools{gap:6px;flex-wrap:wrap}
+.vtools .btn.on{background:var(--accent-soft);color:var(--accent-text);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.vchaps{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.vd-media{position:relative}
+.vd-flash{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);padding:10px 18px;border-radius:99px;background:rgb(0 0 0 / .78);color:#fff;font:700 1.05rem/1 var(--mono);pointer-events:none;z-index:5}
+#bigdisc.vm-on .rec,#bigdisc.vm-on canvas{opacity:0;transition:opacity .25s}
+.vm-video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:var(--r-l);background:#000;z-index:4}
+.dl-card{display:flex;align-items:center;gap:18px;padding:16px 20px;margin:var(--s4) 0;border-radius:var(--r-xl);background:linear-gradient(125deg,color-mix(in srgb,var(--accent) 16%,var(--surface)),var(--surface));border:1px solid color-mix(in srgb,var(--accent) 32%,var(--line))}
+.dl-art{width:96px;height:96px;flex:none;border-radius:var(--r-m);overflow:hidden;background:var(--surface2);display:grid;place-items:center;box-shadow:var(--shadow-art)}
+.dl-art img{width:100%;height:100%;object-fit:cover}
+.dl-info{min-width:0;display:flex;flex-direction:column;gap:4px}
+.dl-info h3{margin:0;font-size:1.18rem;letter-spacing:-.02em}
+.dl-info p{margin:0 0 6px;color:var(--muted);font-size:.86rem}
+@media (max-width:640px){.dl-card{flex-direction:column;align-items:flex-start;padding:14px}.dl-art{width:76px;height:76px}}
+
+/* ==================== FASE 7: STATS NOCTURNE, MAPPA EQUAL EARTH, WRAPPED STORY, JAM ORBITALE ==================== */
+.mchart{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:end;height:142px;padding-top:10px}
+.mbar{display:flex;flex-direction:column;align-items:center;gap:6px;height:100%}
+.mbar-v{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center}
+.mbar-v i{display:block;width:72%;border-radius:4px 4px 2px 2px;background:color-mix(in srgb,var(--muted) 36%,transparent);transition:height .3s var(--ease-out)}
+.mbar.peak .mbar-v i{background:var(--accent)}
+.mbar small{font:600 10.5px/1 var(--mono);color:var(--muted)}
+.mbar.peak small{color:var(--accent-text)}
+
+.hmap{display:flex;flex-direction:column;gap:3px}
+.hmap-r{display:grid;grid-template-columns:30px repeat(24,minmax(0,1fr));gap:3px;align-items:center}
+.hmap-d{font:600 10px/1 var(--mono);color:var(--muted)}
+.hmap-r i{display:block;aspect-ratio:1;border-radius:3px;background:var(--surface2)}
+.hmap-r i.hm-1{background:color-mix(in srgb,var(--accent) 24%,var(--surface2))}
+.hmap-r i.hm-2{background:color-mix(in srgb,var(--accent) 48%,var(--surface2))}
+.hmap-r i.hm-3{background:color-mix(in srgb,var(--accent) 74%,var(--surface2))}
+.hmap-r i.hm-4{background:var(--accent)}
+.hmap-x{display:grid;grid-template-columns:30px repeat(24,minmax(0,1fr));gap:3px;margin-top:4px;font:600 9.5px/1 var(--mono);color:var(--muted)}
+
+.wmap-box{width:100%;overflow:hidden;border-radius:var(--r-m);background:var(--bg);border:1px solid var(--line);padding:8px}
+.wmap-svg{display:block;width:100%;height:auto}
+.wm-c{fill:color-mix(in srgb,var(--muted) 18%,var(--surface));stroke:var(--bg);stroke-width:.6;transition:fill .2s}
+.wm-1{fill:color-mix(in srgb,var(--accent) 28%,var(--surface))}
+.wm-2{fill:color-mix(in srgb,var(--accent) 52%,var(--surface))}
+.wm-3{fill:color-mix(in srgb,var(--accent) 78%,var(--surface))}
+.wm-4{fill:var(--accent)}
+.wmap-leg{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+
+/* Wrapped Story dialog */
+@media (min-width:861px){dialog.sheet.wrdlg{width:min(520px,calc(100vw - 32px));max-width:none}}
+.wr-stage{display:flex;flex-direction:column;min-height:480px;padding:14px 18px 18px;background:radial-gradient(circle at 20% 10%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 62%),var(--surface)}
+.wr-bars{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:12px}
+.wr-bars span{height:3px;border-radius:99px;background:var(--line)}
+.wr-bars span.done,.wr-bars span.cur{background:var(--accent)}
+.wr-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.wr-body{flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px;padding:8px 0}
+.wr-body h2{margin:0;font:800 clamp(1.8rem,5vw,2.6rem)/1.06 var(--brand);letter-spacing:-.03em}
+.wr-sub{margin:0;color:var(--accent-text);font-weight:600;font-size:1.02rem}
+.wr-p{margin:4px 0 0;color:var(--muted);font-size:.94rem;line-height:1.45}
+.wr-pill{align-self:flex-start;margin:6px 0 0;padding:6px 12px;border-radius:99px;background:var(--surface2);font:600 12px/1 var(--mono);color:var(--ink)}
+.wr-list{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wr-list li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:var(--r-m);background:var(--bg);border:1px solid var(--line)}
+.wr-n{font:700 12px/1 var(--mono);color:var(--accent-text)}
+.wr-list small{font:600 12px/1 var(--mono);color:var(--muted)}
+.wr-cardprev{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:8px}
+.wr-cardprev>div{padding:10px 12px;border-radius:var(--r-m);background:var(--bg);border:1px solid var(--line)}
+.wr-cardprev b{display:block;margin-top:4px;font-size:1.05rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr-nav{display:flex;align-items:center;justify-content:space-between;padding-top:14px;border-top:1px solid var(--line);margin-top:12px}
+
+/* Jam Orbitale */
+.oj-stage{position:relative;height:260px;margin:0 0 var(--s5);border-radius:var(--r-xl);background:radial-gradient(circle at 50% 45%,color-mix(in srgb,var(--accent) 16%,var(--surface)),var(--surface));border:1px solid var(--line);overflow:hidden;display:grid;place-items:center}
+.oj-ring{position:absolute;width:196px;height:196px;border-radius:50%;border:1px dashed color-mix(in srgb,var(--accent) 36%,var(--line));pointer-events:none}
+.oj-ring.r2{width:136px;height:136px;border-style:solid;border-color:color-mix(in srgb,var(--line) 80%,transparent)}
+.oj-core{position:relative;z-index:2;width:92px;height:92px;border-radius:50%;overflow:hidden;background:var(--surface2);display:grid;place-items:center;box-shadow:0 0 0 4px var(--surface),var(--shadow-float)}
+.oj-core img{width:100%;height:100%;object-fit:cover}
+.oj-stage.playing .oj-core{animation:ojspin 18s linear infinite}
+.oj-orbit{position:absolute;width:240px;height:240px;top:50%;left:50%;transform:translate(-50%,-54%)}
+.oj-stage.playing .oj-orbit{animation:ojspin 42s linear infinite}
+.oj-peer{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:2px}
+.oj-stage.playing .oj-peer{animation:ojspin 42s linear infinite reverse}
+.oj-peer span{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--surface2);border:2px solid var(--line);font:700 12px/1 var(--mono);color:var(--ink)}
+.oj-peer.host span{border-color:var(--accent);background:var(--accent-soft);color:var(--accent-text)}
+.oj-peer small{font-size:10.5px;color:var(--muted);max-width:72px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:color-mix(in srgb,var(--bg) 82%,transparent);padding:1px 5px;border-radius:99px}
+.oj-cap{position:absolute;bottom:10px;left:14px;right:14px;text-align:center}
+.oj-cap b{display:block;font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.oj-cap small{color:var(--muted);font-size:.78rem}
+@keyframes ojspin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.oj-stage.playing .oj-orbit{animation-name:ojspinC}
+@keyframes ojspinC{from{transform:translate(-50%,-54%) rotate(0deg)}to{transform:translate(-50%,-54%) rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.oj-stage.playing .oj-core,.oj-stage.playing .oj-orbit,.oj-stage.playing .oj-peer{animation:none!important}}

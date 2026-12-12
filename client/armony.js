@@ -908,6 +908,7 @@ async function vHome() {
     if (cu) Glow.colors(cu).then(c => { if (c && Glow.usable(c) && $('#hContAlb')) $('#hContAlb').style.setProperty('--hc', Glow.tone(c.c1, .42, c.neutral)); });
   }
   if (typeof Temi !== 'undefined') Temi.wireShelves(view);
+  if (typeof Gusti !== 'undefined') Gusti.enhanceHome();
   if (Radio.ok()) { window.autoAnimate?.($('#radioRow')); Radio.paintAll(); if (!Live.es) Radio.load(); }
   // «Riprendi»: solo quando un altro tuo dispositivo si è fermato da un po' (riapri l'app ore dopo) e adesso non suona
   // niente, né qui né altrove: se un dispositivo sta suonando c'è «Dove suona», non serve riprendere
@@ -1937,6 +1938,8 @@ function vQueue() {
       ${can('playlist') ? '<button class="btn" data-act="savequeue">Salva come playlist</button>' : ''}
       <button class="btn" data-act="exportqueue">Esporta</button>
       <button class="btn" data-act="dedupe">Togli doppioni</button>
+      <button class="btn" id="qSmartOrd">${ic('sliders')} Riordina armonico</button>
+      <button class="btn" id="qSmartShuf">${ic('shuffle')} Smart Shuffle</button>
       <button class="btn danger" data-act="clearqueue">Svuota</button>
     </div>${songList(S.queue, { queue: true, empty: 'La coda è vuota.' })}`;
   // come Spotify: "In riproduzione", "Prossimi in coda" (aggiunti a mano) e "Prossimi da …" (il resto della playlist o dell'album)
@@ -1946,6 +1949,8 @@ function vQueue() {
   if (S.queue[i]) head(i, S.ctx?.name ? `Prossimi da: ${esc(S.ctx.name)}` : 'Prossimi');
   $('.song.now')?.scrollIntoView?.({ block: 'center' });
   if (typeof Queues !== 'undefined') Queues.enhanceQueueView();
+  $('#qSmartOrd')?.addEventListener('click', () => typeof AudioPro !== 'undefined' && AudioPro.openSmartReorder());
+  $('#qSmartShuf')?.addEventListener('click', () => typeof Gusti !== 'undefined' && Gusti.smartShuffle());
 }
 // la coda come Spotify, dal lettore a tutto schermo del telefono: il brano in corso, i prossimi (si riordinano con la
 // maniglia, un tocco li suona) e in fondo equalizzatore, casuale, ripeti e timer. Da telecomando: la coda dell'altro
@@ -2469,7 +2474,8 @@ const Engine = {
       const l = this.lim = ctx.createDynamicsCompressor(); l.threshold.value = -1; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0; l.release.value = .1;
       const lo = ctx.createGain(); lo.gain.value = LIM_MAKEUP;
       this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 512; this.analyser.smoothingTimeConstant = .8;
-      this.eq[9].connect(this.comp); this.comp.connect(l); l.connect(lo); lo.connect(this.master); this.master.connect(this.analyser); this.analyser.connect(ctx.destination);
+      if (typeof AudioPro !== 'undefined') AudioPro.attach(ctx, this.eq[9], this.comp); else this.eq[9].connect(this.comp);
+      this.comp.connect(l); l.connect(lo); lo.connect(this.master); this.master.connect(this.analyser); this.analyser.connect(ctx.destination);
       this.dest = ctx.createMediaStreamDestination(); this.master.connect(this.dest);
       this.applyEq(); this.applyNight(); this.applyVolume();
     } catch (e) { console.warn('Web Audio non disponibile', e); this.ctx = null; }
@@ -2623,6 +2629,7 @@ const Engine = {
     // mentre suona la posizione arriva al server ogni 30 s: "continua su un altro dispositivo" non riparte da minuti prima
     if (P.syncQueue && !a.paused && Jam.role !== 'guest' && Date.now() - (QSync.at || 0) > 30000) QSync.push();
     if (Jam.role === 'guest') return;
+    if (typeof AudioPro !== 'undefined') AudioPro.onTick(t, a);
     const rem = a.duration - a.currentTime; if (!isFinite(rem)) return;
     const n = this.nextIndex(); if (n == null || S.repeat === 'one' || Sleep.eot) return;
     const nt = S.queue[n];
@@ -3238,6 +3245,7 @@ async function vNow() {
       <div class="row now-acts">
         <button class="btn sm" data-act="nowmore">${ic('more')} Azioni</button>
         ${typeof Viz !== 'undefined' ? `<button class="btn sm" id="nowVizBtn">${ic('viz')} Visualizzatore</button>` : ''}
+        ${typeof Gusti !== 'undefined' && !t.web ? `<button class="btn sm${Gusti.VideoMode.isOn() ? ' on' : ''}" id="nowVidBtn">${ic('film')} Video</button>` : ''}
         ${typeof MiniPip !== 'undefined' && MiniPip.ok() ? `<button class="btn sm desk-only" id="nowPipBtn">${ic('pip')} Mini-lettore</button>` : ''}
         <button class="btn sm" data-act="sleep">${ic('moon')} Timer</button>
         <button class="btn sm" data-act="speed">${ic('speed')} ${P.speed}×</button>
@@ -3250,6 +3258,8 @@ async function vNow() {
   $('#nowStar').onclick = () => toggleStar(currentTrack()); paintStar();
   $('#nowVizBtn')?.addEventListener('click', () => Viz.toggle());
   $('#nowVizM')?.addEventListener('click', () => Viz.toggle());
+  $('#nowVidBtn')?.addEventListener('click', () => Gusti.VideoMode.toggle(true));
+  if (typeof Gusti !== 'undefined' && Gusti.VideoMode.isOn()) Gusti.VideoMode.mount(t);
   $('#nowPipBtn')?.addEventListener('click', () => MiniPip.open());
   Marquee.all(view);
   Turntable.set($('#bigdisc .rec'), isPlaying(), true);  // il disco grande nasce già alla velocità del piccolo
@@ -3619,6 +3629,7 @@ async function vStats() {
   view.querySelectorAll('[name=sp]').forEach(r => r.onchange = () => { sessionStorage.setItem('armony:sp', r.value); vStats(); });
   view._wrapped = { title: { '7': 'Ultimi 7 giorni', '30': 'Ultimi 30 giorni', year: 'Il mio ' + new Date().getFullYear(), all: 'Da sempre' }[period],
     mins: Math.round(secs / 60), a: ['Artisti', artists.map(e => e.x.artist)], b: ['Brani', songs.map(e => e.x.title)], foot: `${h.length} ascolti, ${artists.length} artisti`, share: 'Il mio Armony' };
+  if (typeof StatsPro !== 'undefined') StatsPro.enhanceStats(all, h, artists, songs, period);
 }
 // tutti gli ascolti del server: chi ascolta di più, i brani più ascoltati e un registro degli ultimi ascolti
 async function vStatsServer(period, tabs, n) {
@@ -4639,6 +4650,7 @@ function songMenu(t, ctx = {}) {
     ['nextup', 'Riproduci dopo', () => Q.add([t], true)],
     Jam.role ? ['jam', Jam.role === 'host' ? 'Aggiungi alla coda della Jam' : 'Proponi alla Jam', () => Jam.suggest(t)] : null,
     ['radio', 'Vai alla radio del brano', () => radioFrom(t)],
+    typeof Gusti !== 'undefined' && !t.web ? ['radio', 'Crea stazione su misura da questo brano', () => Gusti.openStationBuilder(null, { kind: 'track', label: t.artist || t.title })] : null,
     t.albumId ? ['album', 'Vai all\'album', () => location.hash = '#/album/' + encodeURIComponent(t.albumId)] : null,
     ...(t.artists ? t.artists.map(a => ['artist', `Vai a ${a.name}`, () => location.hash = '#/artista/' + encodeURIComponent(a.id)])
       : [t.artistId ? ['artist', 'Vai all\'artista', () => location.hash = '#/artista/' + encodeURIComponent(t.artistId)] : null]),
@@ -4699,7 +4711,8 @@ function paintStar() {
 async function songInfo(t) {
   if (currentTrack() && key(currentTrack()) === key(t)) { sessionStorage.setItem('armony:nowtab', 'info'); location.hash = '#/ora'; return; }
   const s = srv(t.serverId), d = $('#dlg2'); d.className = '';
-  d.innerHTML = `<h3>${esc(t.title)}</h3><p class="sub">${esc(t.artist)}</p><div id="origBox"></div><div id="siRows"><p class="sub">Carico…</p></div><div class="row"><button class="btn" onclick="this.closest('dialog').close()">Chiudi</button></div>`;
+  d.innerHTML = `<h3>${esc(t.title)}</h3><p class="sub">${esc(t.artist)}</p><div id="origBox"></div><div id="siRows"><p class="sub">Carico…</p></div><div id="songCredBox" style="margin:12px 0"></div><div class="row"><button class="btn" onclick="this.closest('dialog').close()">Chiudi</button></div>`;
+  if (typeof Gusti !== 'undefined') Gusti.renderCredits(t, $('#songCredBox'));
   closeOutside(d); d.showModal();
   let raw = null; try { raw = (await api('getSong', { id: t.id }, s)).song; } catch {}
   const rows = raw ? [['Album', raw.album], ['Artista dell\'album', raw.displayAlbumArtist || raw.albumArtist], ['Anno', raw.year], ['Genere', raw.genre], ['Traccia', raw.track && `${raw.track}${raw.discNumber > 1 ? ' · disco ' + raw.discNumber : ''}`],
@@ -4868,7 +4881,7 @@ function vSettings(id = location.hash.split('/')[2]) {
     <label class="check"><input type="checkbox" data-pb="visualizer" ${P.visualizer ? 'checked' : ''}><span>Visualizzatore nella schermata In riproduzione</span></label>
     <label class="check"><input type="checkbox" data-pb="compat" ${P.compat ? 'checked' : ''}><span>Modalità compatibile<small>Disattiva equalizzatore, dissolvenza e trasmissione nelle Jam. Attivala se su iPhone la musica si ferma a schermo bloccato. Richiede di ricaricare la pagina.</small></span></label>
     <div class="row"><button class="btn" data-act="eq">${ic('sliders')} Equalizzatore</button><button class="btn" data-act="speed">${ic('speed')} Velocità: ${P.speed}×</button></div>
-  </div>`],
+  </div><div id="audioProBox" class="stack" style="margin-top:var(--s4)"></div>`],
 
   ['ascolto', 'testi', 'Testi e sincronizzazione', 'lyrics', 'lyrics lrclib coda continua dispositivi', `<div class="panel stack">
     <label class="check"><input type="checkbox" data-pb="lyricsOnline" ${P.lyricsOnline ? 'checked' : ''}><span>Cerca i testi online se il server non li ha<small>Usa LRCLIB, un archivio libero di testi sincronizzati. Invia solo titolo, artista e durata del brano.</small></span></label>
@@ -5035,6 +5048,7 @@ function vSettings(id = location.hash.split('/')[2]) {
   if (typeof Temi !== 'undefined') Temi.renderStudio($('#aspettoBox'));
   if (typeof Palette !== 'undefined' && $('#keysBox')) Palette.renderShortcuts($('#keysBox'));
   if (typeof Filtri !== 'undefined' && $('#filtriBox')) Filtri.renderSettings($('#filtriBox'));
+  if (typeof AudioPro !== 'undefined' && $('#audioProBox')) AudioPro.renderSettings($('#audioProBox'));
   setTab(id); setRO(); setDots();
   if (adm && ds?.session) Disp.fresh(ds, true).then(() => { setRO(); setDots(); });
 }
@@ -7522,6 +7536,8 @@ async function boot() {
   Engine.init(); wirePlayer();
   if (typeof Temi !== 'undefined') { Temi.apply(); Temi.wireChrome(); }
   if (typeof Palette !== 'undefined') Palette.init();
+  if (typeof AudioPro !== 'undefined') AudioPro.init();
+  if (typeof Gusti !== 'undefined') Gusti.init();
   await Offline.init(); await Local.init(); PhoneDl.init(); ACache.init();
   try { const q = await DB.get('stato', 'queue'); if (q?.queue && q.at > store.get('queueAt', 0)) { S.queue = q.queue; S.index = q.index; } } catch {}
   if (srv()?.session && Disp.ok(srv()) && Disp.stale(srv())) await Promise.race([Disp.fresh(srv(), true), sleep(4000)]);

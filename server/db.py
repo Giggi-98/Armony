@@ -191,6 +191,28 @@ MIGRATIONS = [
     CREATE TABLE ai_cache (src TEXT PRIMARY KEY, names TEXT NOT NULL DEFAULT '[]', count INTEGER NOT NULL DEFAULT 0,
                            updated REAL NOT NULL);
     """,
+    # 22: motore audio Pro (audiopro.py, capacità "audiopro"): analisi BPM/Camelot/energia, cache SponsorBlock
+    # (k-anonymity SHA-256 4 hex) e cache indice/profili AutoEq cuffie
+    """
+    CREATE TABLE track_audio (k TEXT PRIMARY KEY, bpm REAL, camelot TEXT, energy REAL, updated REAL NOT NULL);
+    CREATE TABLE sponsor_cache (vid TEXT PRIMARY KEY, segments TEXT NOT NULL DEFAULT '[]', updated REAL NOT NULL);
+    CREATE TABLE autoeq_cache (k TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '', updated REAL NOT NULL);
+    """,
+    # 23: scoperta intelligente e video sync (gusti.py, capacità "gusti"): posizioni video sincronizzate per utente,
+    # stazioni radio personalizzate, layout Home + fissati e pesi TasteModel locale
+    """
+    CREATE TABLE video_pos (user TEXT NOT NULL, path TEXT NOT NULL, pos REAL NOT NULL, dur REAL NOT NULL,
+                            updated REAL NOT NULL, PRIMARY KEY (user, path));
+    CREATE TABLE custom_stations (id TEXT PRIMARY KEY, user TEXT NOT NULL, name TEXT NOT NULL,
+                                  data TEXT NOT NULL DEFAULT '{}', updated REAL NOT NULL);
+    CREATE INDEX custom_stations_user ON custom_stations(user);
+    CREATE TABLE home_layout (user TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}', updated REAL NOT NULL);
+    CREATE TABLE taste_weights (user TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}', updated REAL NOT NULL);
+    """,
+    # 24: cache paesi d'origine degli artisti per la Mappa del Mondo (gusti.py, MusicBrainz ISO-3166 alpha-2)
+    """
+    CREATE TABLE artist_countries (artist TEXT PRIMARY KEY, code TEXT NOT NULL DEFAULT '', updated REAL NOT NULL);
+    """,
 ]
 
 _local = threading.local()

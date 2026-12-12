@@ -312,221 +312,53 @@ const Fonti = (() => {
     } catch (e) { box.innerHTML = `<div class="empty"><p>${esc(e.message)}</p></div>`; }
   }
 
-  // OAuth PKCE Spotify: apre vera finestra popup di login Spotify (fallback redirect se popup bloccato)
-  async function startSpotifyOAuth(clientId, onDone) {
-    const buf = new Uint8Array(32); crypto.getRandomValues(buf);
-    const b64u = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    const verifier = b64u(buf);
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-    const challenge = b64u(digest);
-    const redirect = location.origin + location.pathname;
-    localStorage.setItem('armony:sp_pkce', JSON.stringify({ verifier, redirect, at: Date.now() }));
-    const u = new URL('https://accounts.spotify.com/authorize');
-    u.search = new URLSearchParams({
-      response_type: 'code', client_id: clientId, redirect_uri: redirect,
-      scope: 'user-library-read playlist-read-private playlist-read-collaborative',
-      code_challenge_method: 'S256', code_challenge: challenge, state: 'sp_pkce'
-    });
-    const pop = window.open(u.toString(), 'armony_sp_oauth', 'width=520,height=720,noopener=no');
-    if (!pop) { location.href = u.toString(); return; }
-    const onMsg = async ev => {
-      if (ev.origin !== location.origin || ev.data?.type !== 'armony:sp_oauth') return;
-      window.removeEventListener('message', onMsg);
-      localStorage.removeItem('armony:sp_pkce');
-      if (ev.data.error) return toast('Accesso Spotify annullato: ' + ev.data.error);
-      try {
-        const r = await dlApi('/api/spotify/oauth/token', { method: 'POST', body: JSON.stringify({ code: ev.data.code, verifier, redirect_uri: redirect }) });
-        toast(`Account Spotify «${r.name}» collegato!`);
-        onDone?.();
-      } catch (e) { toast('Collegamento Spotify fallito: ' + e.message); }
-    };
-    window.addEventListener('message', onMsg);
-  }
+  // Ritorno OAuth legacy disattivato: la sincronizzazione account passa dal ponte App Desktop Armony (window.ARMONY_DESKTOP)
+  async function handleOAuthReturn() {}
 
-  async function handleOAuthReturn() {
-    const qs = new URLSearchParams(location.search);
-    if (qs.get('state') !== 'sp_pkce') return;
-    const code = qs.get('code'), err = qs.get('error');
-    if (window.opener && window.opener !== window) {
-      try { window.opener.postMessage({ type: 'armony:sp_oauth', code, error: err }, location.origin); window.close(); return; } catch {}
-    }
-    if (!code) return;
-    const saved = JSON.parse(localStorage.getItem('armony:sp_pkce') || 'null');
-    localStorage.removeItem('armony:sp_pkce');
-    history.replaceState(null, '', location.pathname + '#/impostazioni/catalogo');
-    if (!saved) return;
-    try {
-      const r = await dlApi('/api/spotify/oauth/token', { method: 'POST', body: JSON.stringify({ code, verifier: saved.verifier, redirect_uri: saved.redirect }) });
-      toast(`Account Spotify «${r.name}» collegato!`);
-    } catch (e) { toast('Collegamento Spotify fallito: ' + e.message); }
-  }
-
-  // Finestra di accesso guidata Spotify (configurazione Client ID 1-step se manca + finestra login OAuth)
-  function openSpotifyLoginDialog(spInfo, onDone) {
-    if (spInfo?.available && spInfo.client_id) return startSpotifyOAuth(spInfo.client_id, onDone);
-    const redir = location.origin + location.pathname;
-    const d = $('#dlg'); d.className = 'sheet';
-    d.innerHTML = `<div class="head"><b>Accedi con Spotify</b></div>
-      <div class="stack" style="padding:0 16px 16px">
-        <p class="small" style="color:var(--muted);margin:0">Per aprire la finestra di login ufficiale Spotify su questo server serve solo il <b>Client ID</b> di un'app gratuita Spotify (nessun segreto richiesto, si imposta una volta sola).</p>
-        <div class="panel stack" style="gap:8px">
-          <div class="small"><b>1.</b> Apri <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> → <i>Create app</i></div>
-          <div class="small"><b>2.</b> Incolla questo <b>Redirect URI</b> esatto nelle impostazioni dell'app Spotify:</div>
-          <div class="row" style="gap:6px"><input type="text" id="spRedir" value="${esc(redir)}" readonly style="flex:1;font-family:var(--mono);font-size:12px"><button type="button" class="btn sm" id="spCopyR">Copia</button></div>
-          <div class="small"><b>3.</b> Copia il <b>Client ID</b> e incollalo qui:</div>
-          ${spInfo?.can_config
-            ? `<div class="row" style="gap:8px"><input type="text" id="spCidIn" placeholder="es. 4a9f1c2e8b…" style="flex:1;font-family:var(--mono)"><button type="button" class="btn primary sm" id="spCidSave">Salva e apri login Spotify</button></div>`
-            : '<p class="small" style="color:var(--muted);margin:0">Chiedi all\'amministratore del server di inserire il Client ID qui (oppure usa la sincronizzazione da link pubblico senza login).</p>'}
-        </div>
-      </div>`;
-    $('#spCopyR')?.addEventListener('click', () => { navigator.clipboard?.writeText(redir); toast('Redirect URI copiato.'); });
-    $('#spCidSave')?.addEventListener('click', async e => {
-      const cid = ($('#spCidIn').value || '').trim(); if (!cid) return;
-      e.currentTarget.disabled = true;
-      try {
-        const r = await dlApi('/api/spotify/oauth/config', { method: 'PUT', body: JSON.stringify({ client_id: cid }) });
-        d.close();
-        if (r.client_id) startSpotifyOAuth(r.client_id, onDone);
-      } catch (err) { e.currentTarget.disabled = false; toast(err.message); }
-    });
-    closeOutside(d); d.showModal();
-  }
-
-  // Finestra di accesso YouTube Music (Tab 1: Login Google google.com/device · Tab 2: Finestra browser music.youtube.com)
-  function openYtmLoginDialog(ytAcc, onDone) {
-    const SIGNIN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F';
-    let pollT = null;
-    const stopPoll = () => { clearInterval(pollT); pollT = null; };
-    const d = $('#dlg'); d.className = 'sheet';
-    const renderTab = mode => {
-      stopPoll();
-      d.innerHTML = `<div class="head"><b>Accedi con YouTube Music</b></div>
-        <div class="stack" style="padding:0 16px 16px">
-          <div class="row" style="gap:6px">
-            <button type="button" class="btn sm${mode === 'google' ? ' primary' : ''}" data-ytm-tab="google">Finestra login Google</button>
-            <button type="button" class="btn sm${mode === 'browser' ? ' primary' : ''}" data-ytm-tab="browser">Accesso browser (256k Max)</button>
-          </div>
-          ${mode === 'google' ? `
-            ${ytAcc?.oauth_available ? `
-              <div id="ytmDevBox" class="panel stack">
-                <p class="small" style="color:var(--muted);margin:0">Apre la finestra di accesso Google (<code>google.com/device</code>): inserisci il codice e le tue playlist YouTube Music si sincronizzano subito senza toccare cookie.</p>
-                <div class="row"><button type="button" class="btn primary" id="ytmDevGo">Apri finestra di login Google</button></div>
-              </div>` : `
-              <div class="panel stack" style="gap:8px">
-                <p class="small" style="color:var(--muted);margin:0">Per abilitare la finestra di login Google (Device OAuth) una volta per tutti gli utenti del server:</p>
-                <div class="small"><b>1.</b> In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a> abilita <b>YouTube Data API v3</b> e crea un <b>ID client OAuth</b> di tipo <i>TV e dispositivi a input limitato</i>.</div>
-                ${ytAcc?.can_config ? `
-                  <input type="text" id="gCidIn" placeholder="Google Client ID (…apps.googleusercontent.com)" style="font-family:var(--mono)">
-                  <input type="password" id="gSecIn" placeholder="Google Client Secret" style="font-family:var(--mono)">
-                  <div class="row"><button type="button" class="btn primary sm" id="gOauthSave">Salva e avvia login Google</button></div>` : '<p class="small" style="color:var(--muted);margin:0">Chiedi all\'amministratore di inserire le credenziali Google OAuth, oppure usa «Accesso browser» qui accanto.</p>'}
-              </div>`}
-          ` : `
-            <div class="panel stack" style="gap:10px">
-              <p class="small" style="color:var(--muted);margin:0">Sblocca playlist private, cronologia YouTube Music e qualità Max 256k senza creare app su Google Cloud. I cookie sono cifrati sul server solo per il tuo utente.</p>
-              <div class="row"><button type="button" class="btn primary sm" id="ytmOpenWin">1. Apri finestra login YouTube Music</button></div>
-              <p class="small" style="color:var(--muted);margin:0"><b>2.</b> Dopo il login nella finestra aperta, apri Strumenti sviluppatore (F12) → Rete → tasto destro su una richiesta di <code>music.youtube.com</code> → <b>Copia come cURL</b> e incolla qui:</p>
-              <textarea id="ytmCkIn" rows="3" placeholder="Incolla qui il comando cURL oppure Cookie: SAPISID=…"></textarea>
-              <div class="row"><button type="button" class="btn primary sm" id="ytmCkSave">Collega account</button></div>
-            </div>`}
-        </div>`;
-
-      d.querySelectorAll('[data-ytm-tab]').forEach(b => b.onclick = () => renderTab(b.dataset.ytmTab));
-      $('#ytmOpenWin')?.addEventListener('click', () => window.open(SIGNIN_URL, 'armony_ytm_login', 'width=560,height=720'));
-      $('#ytmCkSave')?.addEventListener('click', async e => {
-        const ck = ($('#ytmCkIn').value || '').trim(); if (!ck) return;
-        e.currentTarget.disabled = true;
-        try {
-          const r = await dlApi('/api/ytm/account', { method: 'POST', body: JSON.stringify({ cookies: ck }) });
-          d.close(); toast(`YouTube Music collegato (${r.name}).`); onDone?.();
-        } catch (err) { e.currentTarget.disabled = false; toast(err.message); }
-      });
-      $('#gOauthSave')?.addEventListener('click', async e => {
-        const cid = ($('#gCidIn').value || '').trim(), sec = ($('#gSecIn').value || '').trim();
-        if (!cid || !sec) return toast('Inserisci sia Client ID che Client Secret.');
-        e.currentTarget.disabled = true;
-        try {
-          await dlApi('/api/ytm/oauth/config', { method: 'PUT', body: JSON.stringify({ client_id: cid, client_secret: sec }) });
-          ytAcc = { ...(ytAcc || {}), oauth_available: true };
-          renderTab('google');
-          $('#ytmDevGo')?.click();
-        } catch (err) { e.currentTarget.disabled = false; toast(err.message); }
-      });
-      $('#ytmDevGo')?.addEventListener('click', async () => {
-        const box = $('#ytmDevBox'); box.innerHTML = '<p class="sub">Preparo il codice di accesso Google…</p>';
-        try {
-          const st = await dlApi('/api/ytm/oauth/start', { method: 'POST' });
-          window.open(st.verification_url, 'armony_google_dev', 'width=520,height=680');
-          box.innerHTML = `<div class="stack" style="gap:10px;text-align:center">
-            <small style="color:var(--muted)">Inserisci questo codice nella finestra Google appena aperta:</small>
-            <div style="font:800 1.8rem/1.1 var(--mono);letter-spacing:.14em;padding:12px;border-radius:var(--r-m);background:var(--bg);border:1px solid var(--accent)">${esc(st.user_code)}</div>
-            <div class="row" style="justify-content:center">
-              <button type="button" class="btn sm" id="ytmCopyCode">Copia codice</button>
-              <a class="btn sm primary" href="${esc(st.verification_url)}" target="_blank" rel="noopener">Riapri google.com/device</a>
-            </div>
-            <small id="ytmPollSt" style="color:var(--muted)">In attesa della tua conferma su Google…</small>
-          </div>`;
-          $('#ytmCopyCode').onclick = () => { navigator.clipboard?.writeText(st.user_code); toast('Codice copiato.'); };
-          pollT = setInterval(async () => {
-            try {
-              const p = await dlApi('/api/ytm/oauth/poll', { method: 'POST', body: JSON.stringify({ device_code: st.device_code }) });
-              if (p.status === 'ok') {
-                stopPoll(); d.close();
-                toast(`Account YouTube Music «${p.name}» collegato!`);
-                onDone?.();
-              }
-            } catch (err) {
-              stopPoll();
-              if ($('#ytmPollSt')) $('#ytmPollSt').textContent = err.message;
-            }
-          }, Math.max(5, st.interval || 5) * 1000);
-        } catch (err) { box.innerHTML = `<p class="sub">${esc(err.message)}</p>`; }
-      });
-    };
-    renderTab(ytAcc?.oauth_available ? 'google' : 'google');
-    d.addEventListener('close', stopPoll, { once: true });
-    closeOutside(d); d.showModal();
-  }
-
-  // Pannello Impostazioni → YouTube Music e Spotify (Account Login PRIMO, Link Pubblico SECONDO, ZIP compatto TERZO)
+  // Pannello Impostazioni → YouTube e Spotify (Browser: Link pubblico + Catalogo aperto + ZIP · Account via App Desktop)
   async function renderConnections(box) {
     if (!box) return;
     box.innerHTML = '<p class="sub">Caricamento stato connessioni…</p>';
-    const [ytAcc, spInfo] = await Promise.all([
+    const [ytAcc, spBr] = await Promise.all([
       ytmOk() ? dlApi('/api/ytm/account').catch(() => null) : null,
-      spOk() ? dlApi('/api/spotify/oauth/info').catch(() => null) : null
+      spOk() ? dlApi('/api/spotify/bridge/status').catch(() => null) : null
     ]);
     if (!box.isConnected) return;
+    const isDesk = !!window.ARMONY_DESKTOP;
     box.innerHTML = `
       <div class="conn-grid">
         <section class="conn-card">
           <div class="conn-head">
-            <div><span class="mono-label">Account &amp; Sync</span><h3>Spotify</h3></div>
-            <span class="tag${spInfo?.collegato ? ' ok' : ''}">${spInfo?.collegato ? esc(spInfo.name) : 'Non collegato'}</span>
+            <div><span class="mono-label">Link pubblici &amp; Sync</span><h3>Spotify</h3></div>
+            <span class="tag${spBr?.collegato ? ' ok' : ''}">${spBr?.collegato ? esc(spBr.name) : 'Link pubblici attivi'}</span>
           </div>
 
           <div class="conn-blk">
-            <b>1. Accedi col tuo account Spotify</b>
-            <small>Apre la finestra ufficiale di login Spotify per sincronizzare playlist private e «Brani che ti piacciono».</small>
-            ${spInfo?.collegato
-              ? `<div class="row"><button class="btn sm primary" id="spOauthLib">Scegli playlist da sincronizzare</button><button class="btn sm danger" id="spOauthDel">Scollega</button></div><div id="spOauthRes"></div>`
-              : `<div class="row"><button class="btn primary" id="spOauthGo">${ic('user')} Accedi con Spotify</button>${spInfo?.can_config && !spInfo?.available ? '<button class="btn sm" id="spOauthCfg">Configura Client ID</button>' : ''}</div>`}
-          </div>
-
-          <div class="conn-blk">
-            <b>2. Sincronizza da link pubblico (senza login)</b>
-            <small>Incolla qualsiasi playlist o album pubblico Spotify: si aggiorna in automatico ogni giorno.</small>
+            <b>1. Sincronizza da link pubblico Spotify</b>
+            <small>Incolla qualsiasi playlist o album pubblico Spotify: i brani già su Navidrome partono dal tuo server, i mancanti in streaming YouTube Music (auto-sync ogni 12 ore).</small>
             <div class="row" style="gap:6px">
               <input type="url" id="spLinkUrl" style="flex:1;min-width:160px" placeholder="https://open.spotify.com/playlist/…">
               <select id="spLinkMode" style="width:auto"><option value="stream">Streaming</option><option value="download">Scarica</option></select>
               <button class="btn sm primary" id="spLinkBtn">${ic('plus')} Aggiungi</button>
             </div>
-            <label class="check" style="margin-top:2px"><input type="checkbox" id="spLinkAuto" checked><span>Auto-sync giornaliera</span></label>
+            <label class="check" style="margin-top:2px"><input type="checkbox" id="spLinkAuto" checked><span>Mantieni sincronizzata automaticamente ogni giorno</span></label>
+          </div>
+
+          <div class="conn-blk">
+            <b>2. Account Spotify (playlist private e «Brani che ti piacciono»)</b>
+            ${spBr?.collegato
+              ? `<small>Collegato tramite App Desktop come <b>${esc(spBr.name)}</b>${spBr.last_sync ? ` · ultimo sync ${ago(spBr.last_sync * 1000)}` : ''} (${spBr.playlists || 0} playlist).</small>
+                 <div class="row">${isDesk ? '<button class="btn sm primary" id="spDeskSync">Sincronizza ora</button>' : ''}<button class="btn sm danger" id="spBrDel">Scollega</button></div>`
+              : isDesk
+                ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (1 account Spotify per utente, zero Client ID).</small>
+                   <div class="row"><button class="btn primary" id="spDeskLogin">${ic('user')} Accedi con Spotify</button></div>`
+                : `<small>Per collegare il tuo account Spotify senza Client ID e sincronizzare playlist private e «Brani che ti piacciono» su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b> (fa da ponte verso questo server).</small>`}
           </div>
 
           <details class="conn-more">
             <summary>3. Importa archivio completo <code>my_spotify_data.zip</code> (anche storico ascolti)</summary>
             <div class="stack" style="margin-top:8px">
-              <small style="color:var(--muted)">Da <code>spotify.com/account/privacy</code>: importa preferiti, tutte le playlist e lo storico ascolti nelle Statistiche senza duplicati.</small>
+              <small style="color:var(--muted)">Da <code>spotify.com/account/privacy</code>: importa preferiti, tutte le playlist e lo storico ascolti nelle Statistiche senza doppioni.</small>
               <div class="row">
                 <select id="spZipMode" style="width:auto"><option value="stream">Streaming immediato</option><option value="download">Scarica sul server</option></select>
                 <input type="file" id="spZipFile" accept=".zip,.json" hidden>
@@ -539,59 +371,40 @@ const Fonti = (() => {
 
         <section class="conn-card">
           <div class="conn-head">
-            <div><span class="mono-label">Catalogo &amp; Streaming</span><h3>YouTube Music</h3></div>
+            <div><span class="mono-label">Catalogo aperto &amp; Streaming</span><h3>YouTube Music</h3></div>
             <span class="tag${ytAcc?.collegato ? ' ok' : ''}">${ytAcc?.collegato ? esc(ytAcc.name || 'Collegato') : 'Catalogo aperto'}</span>
           </div>
 
           <div class="conn-blk">
-            <b>1. Accedi col tuo account YouTube Music</b>
-            <small>Apre la finestra di accesso Google / YouTube Music per importare le tue playlist personali e i Mi piace.</small>
-            ${ytAcc?.collegato
-              ? `<div class="row"><button class="btn sm primary" id="ytmMyLib">Importa le mie playlist YTM</button><button class="btn sm danger" id="ytmDisc">Scollega</button></div>
-                 ${ytAcc.mode === 'cookie' ? `<label class="check"><input type="checkbox" id="ytmHist" ${ytAcc.sync_history ? 'checked' : ''}><span>Sincronizza cronologia ascolti su YouTube Music</span></label>` : ''}
-                 <div id="ytmLibRes"></div>`
-              : `<div class="row"><button class="btn primary" id="ytmLoginBtn">${ic('ytm')} Accedi con YouTube Music</button></div>`}
-          </div>
-
-          <div class="conn-blk">
-            <b>2. Segui playlist da link pubblico</b>
-            <small>Incolla il link di una playlist YouTube o YouTube Music (compatibile con «Dove suona» e TV di casa, cache ${ytAcc?.cache_mb || 2048} MB).</small>
+            <b>1. Segui playlist da link pubblico YouTube / YTM</b>
+            <small>Ascolto diretto in streaming sulla tua utenza (cache ${ytAcc?.cache_mb || 2048} MB, compatibile con «Dove suona» e TV di casa).</small>
             <div class="row" style="gap:6px">
               <input type="url" id="ytmPlUrl" style="flex:1;min-width:160px" placeholder="https://music.youtube.com/playlist?list=…">
               <button class="btn sm primary" id="ytmPlAdd">${ic('plus')} Segui</button>
             </div>
           </div>
 
+          <div class="conn-blk">
+            <b>2. Account YouTube Music (playlist private, cronologia e 256k Max)</b>
+            ${ytAcc?.collegato
+              ? `<small>Collegato come <b>${esc(ytAcc.name || 'Account Google')}</b> · sincronizzato su tutti i tuoi dispositivi.</small>
+                 <div class="row"><button class="btn sm primary" id="ytmMyLib">Importa le mie playlist YTM</button><button class="btn sm danger" id="ytmDisc">Scollega</button></div>
+                 ${ytAcc.mode === 'cookie' ? `<label class="check"><input type="checkbox" id="ytmHist" ${ytAcc.sync_history ? 'checked' : ''}><span>Sincronizza cronologia ascolti su YouTube Music</span></label>` : ''}
+                 <div id="ytmLibRes"></div>`
+              : isDesk
+                ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (zero configurazione).</small>
+                   <div class="row"><button class="btn primary" id="ytmDeskLogin">${ic('ytm')} Accedi con YouTube Music</button></div>`
+                : `<small>Il catalogo aperto e lo streaming funzionano già qui senza login. Per collegare il tuo account personale (playlist private e 256k Max) su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b>.</small>`}
+          </div>
+
           <div class="row" style="margin-top:auto;padding-top:6px">
-            <a class="btn sm" href="#/ytm">${ic('ytm')} Sfoglia YouTube Music</a>
+            <a class="btn sm primary" href="#/ytm">${ic('ytm')} Sfoglia YouTube Music</a>
             <a class="btn sm" href="#/fonti">${ic('list')} Playlist sincronizzate</a>
           </div>
         </section>
       </div>`;
 
-    // Wire Spotify
-    $('#spOauthGo')?.addEventListener('click', () => openSpotifyLoginDialog(spInfo, () => renderConnections(box)));
-    $('#spOauthCfg')?.addEventListener('click', () => openSpotifyLoginDialog({ ...spInfo, available: false }, () => renderConnections(box)));
-    $('#spOauthDel')?.addEventListener('click', async () => { await dlApi('/api/spotify/oauth', { method: 'DELETE' }); toast('Spotify scollegato.'); renderConnections(box); });
-    $('#spOauthLib')?.addEventListener('click', async () => {
-      const out = $('#spOauthRes'); out.innerHTML = '<p class="sub">Carico le tue playlist Spotify…</p>';
-      try {
-        const r = await dlApi('/api/spotify/oauth/libreria');
-        out.innerHTML = (r.playlists || []).map((p, i) => `<div class="list-item" style="cursor:default">
-          <span class="grow"><b>${esc(p.name)}</b><small>${p.count != null ? p.count + ' brani' : 'Preferiti'}</small></span>
-          <button class="btn sm" data-spos="${i}">Streaming</button>
-          ${access().download ? `<button class="btn sm" data-spod="${i}">Scarica</button>` : ''}</div>`).join('');
-        const doSync = async (b, mode) => {
-          const p = r.playlists[+b.dataset.spos || +b.dataset.spod]; b.disabled = true;
-          try { const res = await dlApi('/api/spotify/oauth/sync', { method: 'POST', body: JSON.stringify({ id: p.id, name: p.name, cover: p.cover, mode }) }); toast(`«${res.name}» sincronizzata (${res.total} brani).`); }
-          catch (err) { b.disabled = false; toast(err.message); }
-        };
-        out.querySelectorAll('[data-spos]').forEach(b => b.onclick = () => doSync(b, 'stream'));
-        out.querySelectorAll('[data-spod]').forEach(b => b.onclick = () => doSync(b, 'download'));
-      } catch (err) { out.innerHTML = `<p class="sub">${esc(err.message)}</p>`; }
-    });
-
-    // Wire Spotify Link & ZIP
+    // Wire Spotify Link & ZIP & Bridge
     $('#spLinkBtn')?.addEventListener('click', async e => {
       const u = $('#spLinkUrl').value.trim(); if (!u) return;
       e.currentTarget.disabled = true;
@@ -602,6 +415,10 @@ const Fonti = (() => {
       } catch (err) { toast(err.message); }
       e.currentTarget.disabled = false;
     });
+    $('#spBrDel')?.addEventListener('click', async () => { await dlApi('/api/spotify/bridge', { method: 'DELETE' }); toast('Account Spotify scollegato.'); renderConnections(box); });
+    $('#spDeskLogin')?.addEventListener('click', async () => { try { await window.ARMONY_DESKTOP.login('spotify'); renderConnections(box); } catch (e) { toast(e.message || 'Accesso annullato.'); } });
+    $('#spDeskSync')?.addEventListener('click', async () => { try { await window.ARMONY_DESKTOP.sync('spotify'); renderConnections(box); } catch (e) { toast(e.message || 'Sync non riuscita.'); } });
+
     $('#spZipBtn')?.addEventListener('click', () => $('#spZipFile').click());
     $('#spZipFile')?.addEventListener('change', async e => {
       const file = e.target.files?.[0]; if (!file) return;
@@ -621,7 +438,7 @@ const Fonti = (() => {
     });
 
     // Wire YouTube Music
-    $('#ytmLoginBtn')?.addEventListener('click', () => openYtmLoginDialog(ytAcc, () => renderConnections(box)));
+    $('#ytmDeskLogin')?.addEventListener('click', async () => { try { await window.ARMONY_DESKTOP.login('ytm'); renderConnections(box); } catch (e) { toast(e.message || 'Accesso annullato.'); } });
     $('#ytmDisc')?.addEventListener('click', async () => { await dlApi('/api/ytm/account', { method: 'DELETE' }); toast('Account YouTube Music scollegato.'); renderConnections(box); });
     $('#ytmHist')?.addEventListener('change', e => dlApi('/api/ytm/account', { method: 'POST', body: JSON.stringify({ sync_history: e.target.checked }) }).catch(err => toast(err.message)));
     $('#ytmPlAdd')?.addEventListener('click', async e => {
