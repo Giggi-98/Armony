@@ -710,18 +710,160 @@ def api_salva():
     return jsonify(ok=True, job=job["id"])
 
 
+def _google_creds():
+    cid = (os.environ.get("GOOGLE_CLIENT_ID") or "").strip()
+    sec = (os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip()
+    if cid and sec:
+        return cid, sec, True
+    r1 = db.one("SELECT value FROM settings WHERE key = 'google_oauth_cid'")
+    r2 = db.one("SELECT value FROM settings WHERE key = 'google_oauth_sec'")
+    c = (r1["value"] or "").strip() if r1 else ""
+    s = ""
+    if r2 and r2["value"]:
+        try:
+            s = fernet().decrypt(r2["value"].encode()).decode()
+        except Exception:
+            s = ""
+    return c, s, False
+
+
+def _google_token(user):
+    auth = load_auth(user, "ytm_oauth")
+    if not auth:
+        return None
+    if auth.get("exp", 0) > time.time() + 60 and auth.get("access_token"):
+        return auth["access_token"]
+    cid, sec, _ = _google_creds()
+    if not cid or not sec or not auth.get("refresh_token"):
+        return None
+    r = A.http.post("https://oauth2.googleapis.com/token", data={
+        "client_id": cid, "client_secret": sec,
+        "refresh_token": auth["refresh_token"], "grant_type": "refresh_token",
+    }, timeout=12)
+    if not r.ok:
+        return None
+    j = r.json()
+    auth["access_token"] = j.get("access_token") or ""
+    auth["exp"] = time.time() + int(j.get("expires_in") or 3600)
+    save_auth(user, "ytm_oauth", auth)
+    return auth["access_token"]
+
+
+def _yt_api_playlist_items(user, pid):
+    tok = _google_token(user)
+    if not tok:
+        return None
+    items = []
+    page = ""
+    while len(items) < 500:
+        params = {"part": "snippet,contentDetails", "playlistId": pid, "maxResults": 50}
+        if page:
+            params["pageToken"] = page
+        r = A.http.get("https://www.googleapis.com/youtube/v3/playlistItems",
+                       params=params, headers={"Authorization": "Bearer " + tok}, timeout=15)
+        if not r.ok:
+            break
+        j = r.json()
+        for row in j.get("items") or []:
+            sn = row.get("snippet") or {}
+            vid = (sn.get("resourceId") or {}).get("videoId") or ""
+            title = (sn.get("title") or "").strip()
+            if not vid or not title or title in ("Deleted video", "Private video"):
+                continue
+            ch = (sn.get("videoOwnerChannelTitle") or sn.get("channelTitle") or "").replace(" - Topic", "").strip()
+            th = sn.get("thumbnails") or {}
+            cov = (th.get("high") or th.get("medium") or th.get("default") or {}).get("url") or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+            items.append({
+                "id": "ytm:" + vid, "ytm": {"vid": vid}, "title": title, "artist": ch or "YouTube Music",
+                "album": "", "duration": 0, "coverArt": "ytm|" + vid, "coverUrl": cov,
+            })
+        page = j.get("nextPageToken") or ""
+        if not page:
+            break
+    return items
+
+
+@bp.put("/api/ytm/oauth/config")
+def api_ytm_oauth_config():
+    if not g.who.get("admin"):
+        return jsonify(error="Solo l'amministratore può configurare Google OAuth"), 403
+    j = request.get_json(silent=True) or {}
+    cid = (j.get("client_id") or "").strip()
+    sec = (j.get("client_secret") or "").strip()
+    db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('google_oauth_cid', ?)", cid)
+    enc = fernet().encrypt(sec.encode()).decode() if sec else ""
+    db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('google_oauth_sec', ?)", enc)
+    c, s, _ = _google_creds()
+    return jsonify(ok=True, oauth_available=bool(c and s))
+
+
+@bp.post("/api/ytm/oauth/start")
+def api_ytm_oauth_start():
+    cid, sec, _ = _google_creds()
+    if not cid or not sec:
+        return jsonify(error="Google OAuth non configurato sul server"), 400
+    r = A.http.post("https://oauth2.googleapis.com/device/code", data={
+        "client_id": cid, "scope": "https://www.googleapis.com/auth/youtube.readonly",
+    }, timeout=12)
+    if not r.ok:
+        return jsonify(error=f"Avvio login Google fallito ({r.status_code}): verifica che il Client ID sia di tipo 'TV e dispositivi a input limitato'"), 400
+    j = r.json()
+    return jsonify(
+        device_code=j.get("device_code"), user_code=j.get("user_code"),
+        verification_url=j.get("verification_url") or "https://www.google.com/device",
+        expires_in=int(j.get("expires_in") or 1800), interval=int(j.get("interval") or 5),
+    )
+
+
+@bp.post("/api/ytm/oauth/poll")
+def api_ytm_oauth_poll():
+    cid, sec, _ = _google_creds()
+    j = request.get_json(silent=True) or {}
+    dcode = (j.get("device_code") or "").strip()
+    if not cid or not sec or not dcode:
+        return jsonify(error="Richiesta non valida"), 400
+    r = A.http.post("https://oauth2.googleapis.com/token", data={
+        "client_id": cid, "client_secret": sec, "device_code": dcode,
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+    }, timeout=12)
+    data = r.json() if r.content else {}
+    if not r.ok:
+        err = data.get("error") or ""
+        if err in ("authorization_pending", "slow_down"):
+            return jsonify(status="pending")
+        return jsonify(status="error", error=data.get("error_description") or err or "Login rifiutato o scaduto"), 400
+    tok = data.get("access_token") or ""
+    nome = "Account Google"
+    try:
+        ch = A.http.get("https://www.googleapis.com/youtube/v3/channels",
+                        params={"part": "snippet", "mine": "true"},
+                        headers={"Authorization": "Bearer " + tok}, timeout=10)
+        if ch.ok:
+            items = (ch.json() or {}).get("items") or []
+            if items:
+                nome = (items[0].get("snippet") or {}).get("title") or nome
+    except Exception:
+        pass
+    save_auth(_user(), "ytm_oauth", {
+        "access_token": tok, "refresh_token": data.get("refresh_token") or "",
+        "exp": time.time() + int(data.get("expires_in") or 3600), "name": nome, "at": time.time(),
+    })
+    return jsonify(status="ok", collegato=True, name=nome)
+
+
 @bp.route("/api/ytm/account", methods=["GET", "POST", "DELETE"])
 def api_account():
     u = _user()
     if request.method == "DELETE":
         del_auth(u, "ytm")
+        del_auth(u, "ytm_oauth")
         return jsonify(ok=True, collegato=False)
     if request.method == "POST":
         j = request.get_json(silent=True) or {}
         if "sync_history" in j and not j.get("cookies"):
             cur = load_auth(u, "ytm")
             if not cur:
-                return jsonify(error="Account YouTube Music non collegato"), 400
+                return jsonify(error="Account YouTube Music (browser) non collegato"), 400
             cur["sync_history"] = bool(j["sync_history"])
             save_auth(u, "ytm", cur)
             return jsonify(ok=True, collegato=True, sync_history=cur["sync_history"])
@@ -729,7 +871,6 @@ def api_account():
         if not sapisid_header(jar):
             return jsonify(error="Cookie non validi: manca SAPISID (copia i cookie di music.youtube.com o usa 'Copia come cURL')"), 400
         save_auth(u, "ytm", {"cookies": jar, "sync_history": bool(j.get("sync_history", False)), "at": time.time()})
-        # Verifica rapida sull'account
         try:
             data = innertube("account/account_menu", {}, user=u, timeout=10)
             nome = ""
@@ -746,29 +887,58 @@ def api_account():
             del_auth(u, "ytm")
             return jsonify(error=f"Verifica fallita: {e}"), 502
     cur = load_auth(u, "ytm")
-    return jsonify(collegato=bool(cur), name=(cur or {}).get("name", ""), sync_history=bool((cur or {}).get("sync_history")),
-                   cache_mb=CACHE_MB)
+    oa = load_auth(u, "ytm_oauth")
+    cid, sec, from_env = _google_creds()
+    return jsonify(
+        collegato=bool(cur or oa),
+        mode="cookie" if cur else ("oauth" if oa else ""),
+        name=(cur or oa or {}).get("name", ""),
+        sync_history=bool((cur or {}).get("sync_history")),
+        cache_mb=CACHE_MB,
+        oauth_available=bool(cid and sec),
+        can_config=bool(g.who.get("admin")),
+        from_env=from_env,
+    )
 
 
 @bp.get("/api/ytm/account/libreria")
 def api_account_lib():
     u = _user()
-    if not load_auth(u, "ytm"):
-        return jsonify(error="Collega prima il tuo account YouTube Music in Impostazioni → Connessioni"), 400
-    try:
-        pls_data = innertube("browse", {"browseId": "FEmusic_liked_playlists"}, user=u)
-        pls = []
-        seen = set()
-        for it in _walk(pls_data, "musicTwoRowItemRenderer"):
-            k, o = _parse_two_row(it)
-            if k == "playlist" and o and o["id"] not in seen:
-                seen.add(o["id"])
-                pls.append(o)
-        if "LM" not in seen:
-            pls.insert(0, {"id": "LM", "title": "Brani che ti piacciono (YouTube Music)", "sub": "Mi piace", "coverUrl": ""})
-        return jsonify(playlists=pls)
-    except Exception as e:
-        return jsonify(error=str(e)), 502
+    if load_auth(u, "ytm"):
+        try:
+            pls_data = innertube("browse", {"browseId": "FEmusic_liked_playlists"}, user=u)
+            pls = []
+            seen = set()
+            for it in _walk(pls_data, "musicTwoRowItemRenderer"):
+                k, o = _parse_two_row(it)
+                if k == "playlist" and o and o["id"] not in seen:
+                    seen.add(o["id"])
+                    pls.append(o)
+            if "LM" not in seen:
+                pls.insert(0, {"id": "LM", "title": "Brani che ti piacciono (YouTube Music)", "sub": "Mi piace", "coverUrl": ""})
+            return jsonify(playlists=pls)
+        except Exception as e:
+            return jsonify(error=str(e)), 502
+    tok = _google_token(u)
+    if tok:
+        try:
+            r = A.http.get("https://www.googleapis.com/youtube/v3/playlists",
+                           params={"part": "snippet,contentDetails", "mine": "true", "maxResults": 50},
+                           headers={"Authorization": "Bearer " + tok}, timeout=15)
+            if not r.ok:
+                return jsonify(error=f"YouTube API ha risposto {r.status_code}"), 502
+            pls = [{"id": "LL", "title": "Brani e video che ti piacciono", "sub": "Mi piace YouTube", "coverUrl": ""}]
+            for p in (r.json() or {}).get("items") or []:
+                sn = p.get("snippet") or {}
+                cnt = (p.get("contentDetails") or {}).get("itemCount")
+                th = sn.get("thumbnails") or {}
+                cov = (th.get("medium") or th.get("default") or {}).get("url") or ""
+                pls.append({"id": p["id"], "title": sn.get("title") or "Playlist",
+                            "sub": f"{cnt} brani" if cnt is not None else "", "coverUrl": cov})
+            return jsonify(playlists=pls)
+        except Exception as e:
+            return jsonify(error=str(e)), 502
+    return jsonify(error="Collega prima il tuo account YouTube Music in Impostazioni → YouTube Music e Spotify"), 400
 
 
 @bp.post("/api/ytm/seguite")
@@ -782,9 +952,16 @@ def api_segui():
     mode = j.get("mode") if j.get("mode") in ("stream", "download") else "stream"
     auto = 1 if j.get("auto_sync", True) else 0
     try:
-        col = browse_collection(lid, user=_user())
+        col = None
+        if load_auth(_user(), "ytm_oauth") and not load_auth(_user(), "ytm"):
+            trs = _yt_api_playlist_items(_user(), lid)
+            if trs:
+                col = {"title": (j.get("name") or ("Mi piace YouTube" if lid == "LL" else "Playlist YouTube")),
+                       "sub": "Account Google", "coverUrl": trs[0].get("coverUrl") or "", "tracks": trs}
+        if not col:
+            col = browse_collection(lid, user=_user())
         if not col["tracks"]:
-            return jsonify(error="Playlist vuota o privata (collega il tuo account YTM se è privata)"), 404
+            return jsonify(error="Playlist vuota o privata (collega il tuo account YouTube Music se è privata)"), 404
         eid = "ytm_" + hashlib.sha1(f"{_user()}:{lid}".encode()).hexdigest()[:12]
         db.run("""INSERT OR REPLACE INTO ext_playlists (id, user, svc, ext_id, name, desc, cover, mode, pid, auto_sync, items, last_sync, error, created)
                   VALUES (?, ?, 'ytm', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, coalesce((SELECT created FROM ext_playlists WHERE id = ?), ?))""",

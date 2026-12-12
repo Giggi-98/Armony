@@ -4811,16 +4811,16 @@ I.user = '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>';
 // I vecchi deep-link (#/impostazioni/aggiornamenti, /connessioni, /dispositivi, /utenti…) aprono la scheda giusta
 // e scorrono direttamente alla sotto-sezione. L'area Server (e Casse Bluetooth) resta in sola lettura da internet senza chiave.
 const SET_CARDS = [
-  ['catalogo', 'Catalogo e fonti', 'ytm', 'YouTube Music, sincronizzazione Spotify e server musicali', ['connessioni', 'server']],
-  ['ascolto', 'Riproduzione e audio', 'headphones', 'Qualità audio, cache, dissolvenza, normalizzazione, equalizzatore', ['ascolto']],
-  ['testi', 'Testi e sincronizzazione', 'lyrics', 'LRCLIB, testi sincronizzati e coda condivisa fra dispositivi', ['testi']],
-  ['aspetto', 'Aspetto', 'moon', 'Theme Studio, 10 temi curati, colore dinamico, densità e barra', ['aspetto']],
-  ['tastiera', 'Scorciatoie da tastiera', 'sliders', 'Command Palette (Ctrl+K) e 40+ scorciatoie riconfigurabili', ['tastiera']],
-  ['filtri', 'Filtri contenuti e privacy', 'shield', 'Sessione privata, Explicit, musica AI, pausa 30 giorni e bloccati', ['filtri']],
-  ['casa', 'Casa, TV, casse e chat', 'wifi', 'TV DLNA/Chromecast, Snapcast, Bluetooth, Sveglia, Home Assistant, API, Bot', ['retecasa', 'tuttacasa', 'bluetooth', 'sveglia', 'homeassistant', 'chiaviapi', 'bot']],
-  ['profilo', 'Profilo, notifiche e dispositivi', 'user', 'Profilo, avatar, notifiche, dispositivi abbinati e Jam', ['profilo', 'notifiche', 'dispositivi', 'jam']],
-  ['dispositivo', 'Questo dispositivo e spazio', 'disk', 'Spazio usato, musica del telefono, App Android, backup e ripristino', ['spazio', 'telefono', 'app', 'backup']],
-  ['server', 'Server e amministrazione', 'pulse', 'Aggiornamenti, utenti, sicurezza, salute libreria, YouTube, stato e log', ['aggiornamenti', 'utenti', 'sicurezza', 'indirizzo', 'youtube', 'salute', 'trasferimento', 'stato', 'disco', 'registro']]
+  ['catalogo', 'YouTube e Spotify', 'ytm', 'Accedi ai tuoi account, link pubblici e server musicali', ['connessioni', 'server']],
+  ['aspetto', 'Aspetto e temi', 'moon', 'Theme Studio, 10 temi curati, colore dinamico e densità', ['aspetto']],
+  ['ascolto', 'Audio e riproduzione', 'headphones', 'Qualità, cache, dissolvenza, normalizzazione, equalizzatore', ['ascolto']],
+  ['testi', 'Testi e sincronia', 'lyrics', 'LRCLIB, testi parola-per-parola e coda condivisa', ['testi']],
+  ['tastiera', 'Scorciatoie (Ctrl+K)', 'sliders', 'Command Palette e oltre 40 scorciatoie riconfigurabili', ['tastiera']],
+  ['filtri', 'Filtri e privacy', 'shield', 'Sessione privata, Explicit, musica AI, pausa 30gg e bloccati', ['filtri']],
+  ['casa', 'Casa, TV, casse e bot', 'wifi', 'DLNA/Chromecast, Snapcast, Bluetooth, Sveglia, HA, API, Bot', ['retecasa', 'tuttacasa', 'bluetooth', 'sveglia', 'homeassistant', 'chiaviapi', 'bot']],
+  ['profilo', 'Profilo e dispositivi', 'user', 'Avatar, nome, notifiche, dispositivi abbinati e Jam', ['profilo', 'notifiche', 'dispositivi', 'jam']],
+  ['dispositivo', 'Dispositivo e spazio', 'disk', 'Spazio usato, telefono, App Android, backup e ripristino', ['spazio', 'telefono', 'app', 'backup']],
+  ['server', 'Amministrazione', 'pulse', 'Aggiornamenti, utenti, sicurezza, salute libreria, stato e log', ['aggiornamenti', 'utenti', 'sicurezza', 'stato', 'disco', 'salute', 'youtube', 'indirizzo', 'trasferimento', 'registro']]
 ];
 const SET_SRV = new Set(['srv', 'sis']), SET_SRV_K = new Set(['bluetooth']);
 const setSrv = (a, k) => SET_SRV.has(a) || SET_SRV_K.has(k);
@@ -4933,65 +4933,66 @@ function vSettings(id = location.hash.split('/')[2]) {
 
   const byId = new Map(T.map(t => [t[1], t]));
   const ro = `<p class="ro-note" hidden>${ic('lock')}<span>Sola lettura. Da internet le impostazioni del server si cambiano solo da un dispositivo con chiave (l'app, o Armony aperta con HTTPS) oppure da casa o da Tailscale.</span></p>`;
-  const cardsHtml = SET_CARDS.map(([cid, title, icon, summary, kids]) => {
+  const cards = SET_CARDS.map(([cid, title, icon, summary, kids]) => {
     const subs = kids.map(k => byId.get(k)).filter(Boolean);
-    if (!subs.length) return '';
-    const allKeys = subs.map(s => `${s[2]} ${s[4]}`).join(' ');
-    const subHtml = subs.map(([a, k, stitle, , keys, body]) => {
+    return subs.length ? { cid, title, icon, summary, subs } : null;
+  }).filter(Boolean);
+
+  const railHtml = cards.map(c => `<button type="button" class="sw-nav" data-card="${esc(c.cid)}">
+    <span class="sw-ic">${ic(c.icon)}</span>
+    <span class="sw-tx"><b>${esc(c.title)}${c.cid === 'server' && ds?.name ? ` <small class="scard-tag">${esc(ds.name)}</small>` : ''}</b><small>${esc(c.summary)}</small></span>
+    <i class="dot" data-cdot="${esc(c.cid)}" hidden></i>
+    <span class="sw-ch mobile-only">${ic('chevr')}</span>
+  </button>`).join('');
+
+  const panesHtml = cards.map(c => {
+    const pills = c.subs.length > 1
+      ? `<div class="sw-pills" role="tablist">${c.subs.map(([, k, stitle], i) => `<button type="button" class="sw-pill${i === 0 ? ' on' : ''}" role="tab" data-sub="${esc(k)}"><span>${esc(stitle)}</span><i class="dot" data-dot="${esc(k)}" hidden></i></button>`).join('')}</div>`
+      : `<i class="dot" data-dot="${esc(c.subs[0][1])}" hidden></i>`;
+    const subHtml = c.subs.map(([a, k, stitle, , keys, body], i) => {
       const inner = setSrv(a, k) ? `${ro}<fieldset class="sbody srvfs">${body}</fieldset>` : `<div class="sbody">${body}</div>`;
-      return `<section class="stab" id="set-sub-${esc(k)}" data-t="${esc(k)}" data-k="${esc(keys)}" aria-label="${esc(stitle)}">
-        ${subs.length > 1 ? `<h3 class="scard-subh"><span>${esc(stitle)}</span><i class="dot" data-dot="${esc(k)}" aria-label="da vedere" hidden></i></h3>` : `<i class="dot" data-dot="${esc(k)}" aria-label="da vedere" hidden></i>`}
-        ${inner}</section>`;
+      return `<section class="stab${i === 0 ? ' on' : ''}" id="set-sub-${esc(k)}" data-t="${esc(k)}" data-card="${esc(c.cid)}" data-k="${esc(c.title + ' ' + stitle + ' ' + keys)}" aria-label="${esc(stitle)}">
+        <h3 class="sw-qhead">${esc(c.title)} › ${esc(stitle)}</h3>${inner}</section>`;
     }).join('');
-    return `<article class="scard" data-card="${esc(cid)}" data-k="${esc(title + ' ' + summary + ' ' + allKeys)}">
-      <button type="button" class="scard-h" aria-expanded="false">
-        <span class="scard-ic">${ic(icon)}</span>
-        <span class="scard-tx"><b>${esc(title)}${cid === 'server' && ds?.name ? ` <small class="scard-tag">${esc(ds.name)}</small>` : ''}</b><small>${esc(summary)}</small></span>
-        <i class="dot" data-cdot="${esc(cid)}" hidden></i>
-        <span class="scard-ch">${ic('chev')}</span>
-      </button>
-      <div class="scard-b"><div class="scard-in">${subHtml}</div></div>
-    </article>`;
+    return `<div class="sw-pane" data-pane="${esc(c.cid)}">
+      <div class="sw-phead">
+        <button type="button" class="icon-btn sw-back mobile-only" aria-label="Torna alle impostazioni">${ic('chevl')}</button>
+        <div class="sw-ptit"><h2>${esc(c.title)}</h2><p class="sub">${esc(c.summary)}</p></div>
+      </div>
+      ${pills}
+      <div class="sw-body">${subHtml}</div>
+    </div>`;
   }).join('');
 
-  view.innerHTML = `<div class="setp">
+  view.innerHTML = `<div class="setp setw">
     <div class="set-head">
       <div class="set-title"><h1>Impostazioni</h1><p class="sub">Tutto resta su questo dispositivo, salvo ciò che sta sui server.</p></div>
-      <div class="set-tools">
-        <button type="button" class="set-all" id="setAll">Apri tutto</button>
-        <label class="setsearch">${ic('search')}<input type="search" id="setQ" placeholder="Cerca nelle impostazioni" aria-label="Cerca nelle impostazioni" autocomplete="off"></label>
-      </div>
+      <label class="setsearch">${ic('search')}<input type="search" id="setQ" placeholder="Cerca nelle impostazioni" aria-label="Cerca nelle impostazioni" autocomplete="off"></label>
     </div>
     <div id="setNone" class="empty" hidden></div>
-    <div class="scards">${cardsHtml}</div>
-    <p class="small" style="color:var(--muted);margin-top:24px">Armony ${esc(srv()?.me?.version || '')} · dispositivo ${esc(S.device)}.</p>
+    <div class="sw-grid">
+      <nav class="sw-rail" aria-label="Categorie impostazioni">${railHtml}<p class="small sw-foot">Armony ${esc(srv()?.me?.version || '')} · ${esc(S.device)}</p></nav>
+      <div class="sw-main">${panesHtml}</div>
+    </div>
   </div>`;
 
-  const syncAllBtn = () => {
-    const cards = [...view.querySelectorAll('.scard:not([hidden])')];
-    const anyClosed = cards.some(c => !c.classList.contains('open'));
-    const b = $('#setAll'); if (b) b.textContent = anyClosed ? 'Apri tutto' : 'Chiudi tutto';
-  };
-  const setCardOpen = (c, open, persist = true) => {
-    c.classList.toggle('open', open);
-    c.querySelector('.scard-h')?.setAttribute('aria-expanded', open);
-    if (persist) {
-      const s = new Set(store.get('setCards', []));
-      open ? s.add(c.dataset.card) : s.delete(c.dataset.card);
-      store.set('setCards', [...s]);
-    }
-    syncAllBtn();
-  };
-  view.querySelectorAll('.scard-h').forEach(btn => btn.onclick = () => {
-    const c = btn.closest('.scard'); setCardOpen(c, !c.classList.contains('open'), !$('#setQ').value.trim());
+  view.querySelectorAll('.sw-nav').forEach(b => b.onclick = () => {
+    const cid = b.dataset.card;
+    if (matchMedia('(max-width:860px)').matches) location.hash = '#/impostazioni/' + cid;
+    else setTab(cid);
   });
-  $('#setAll').onclick = () => {
-    const cards = [...view.querySelectorAll('.scard:not([hidden])')];
-    const open = cards.some(c => !c.classList.contains('open'));
-    cards.forEach(c => setCardOpen(c, open, !$('#setQ').value.trim()));
-  };
-  $('#setQ').oninput = e => { settingsFilter(e.target.value); syncAllBtn(); };
-  $('#setQ').onkeydown = e => { if (e.key === 'Escape') { if ($('#setQ').value) { $('#setQ').value = ''; settingsFilter(''); syncAllBtn(); e.stopPropagation(); } else $('#setQ').blur(); } };
+  view.querySelectorAll('.sw-pill').forEach(b => b.onclick = () => {
+    const pane = b.closest('.sw-pane'), sub = b.dataset.sub;
+    pane.querySelectorAll('.sw-pill').forEach(x => x.classList.toggle('on', x === b));
+    pane.querySelectorAll('.stab').forEach(x => x.classList.toggle('on', x.dataset.t === sub));
+    store.set('setSub_' + pane.dataset.pane, sub);
+  });
+  view.querySelectorAll('.sw-back').forEach(b => b.onclick = () => {
+    if (location.hash !== '#/impostazioni') location.hash = '#/impostazioni';
+    else $('#view .setp')?.classList.remove('mob-open');
+  });
+  $('#setQ').oninput = e => settingsFilter(e.target.value);
+  $('#setQ').onkeydown = e => { if (e.key === 'Escape') { if ($('#setQ').value) { $('#setQ').value = ''; settingsFilter(''); e.stopPropagation(); } else $('#setQ').blur(); } };
   $('#pNick').onchange = e => { P.nick = e.target.value.trim(); savePrefs(); };
   $('#pDev').onchange = e => { P.deviceName = e.target.value.trim(); savePrefs(); Live.connect(); };
   if ($('#pPw')) $('#pPw').onclick = () => Amici.passwordSheet();
@@ -5034,25 +5035,30 @@ function vSettings(id = location.hash.split('/')[2]) {
   if (typeof Temi !== 'undefined') Temi.renderStudio($('#aspettoBox'));
   if (typeof Palette !== 'undefined' && $('#keysBox')) Palette.renderShortcuts($('#keysBox'));
   if (typeof Filtri !== 'undefined' && $('#filtriBox')) Filtri.renderSettings($('#filtriBox'));
-  setTab(id); setRO(); setDots(); syncAllBtn();
+  setTab(id); setRO(); setDots();
   if (adm && ds?.session) Disp.fresh(ds, true).then(() => { setRO(); setDots(); });
 }
-// deep-link (es. #/impostazioni/aggiornamenti, #/impostazioni/connessioni, #/impostazioni/aspetto):
-// apre la scheda corrispondente (mantenendo quelle già aperte) e scorre dritto alla sotto-sezione
+// Seleziona categoria + sotto-scheda esatta (zero scroll infinito; tutti i vecchi deep-link funzionano)
 function setTab(id) {
   const p = $('#view .setp'); if (!p) return;
   if ($('#setQ')?.value) { $('#setQ').value = ''; settingsFilter(''); }
-  const saved = new Set(store.get('setCards', []));
   const targetSub = id ? p.querySelector(`.stab[data-t="${CSS.escape(id)}"]`) : null;
-  const targetCard = targetSub ? targetSub.closest('.scard') : (id ? p.querySelector(`.scard[data-card="${CSS.escape(id)}"]`) : null);
-  p.querySelectorAll('.scard').forEach(c => {
-    const open = saved.has(c.dataset.card) || c === targetCard;
-    c.classList.toggle('open', open);
-    c.querySelector('.scard-h')?.setAttribute('aria-expanded', open);
-  });
-  if (targetSub || targetCard) {
-    requestAnimationFrame(() => (targetSub || targetCard).scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  const targetCid = targetSub ? targetSub.dataset.card : (id && p.querySelector(`.sw-pane[data-pane="${CSS.escape(id)}"]`) ? id : '');
+  const cid = targetCid || store.get('setCard', 'catalogo');
+  const pane = p.querySelector(`.sw-pane[data-pane="${CSS.escape(cid)}"]`) || p.querySelector('.sw-pane');
+  if (!pane) return;
+  store.set('setCard', pane.dataset.pane);
+  p.classList.toggle('mob-open', !!id);
+  p.querySelectorAll('.sw-nav').forEach(b => b.classList.toggle('on', b.dataset.card === pane.dataset.pane));
+  p.querySelectorAll('.sw-pane').forEach(x => x.classList.toggle('on', x === pane));
+  const wantSub = targetSub ? targetSub.dataset.t : store.get('setSub_' + pane.dataset.pane, '');
+  const subs = [...pane.querySelectorAll('.stab')];
+  const subEl = subs.find(s => s.dataset.t === wantSub) || subs[0];
+  if (subEl) {
+    subs.forEach(s => s.classList.toggle('on', s === subEl));
+    pane.querySelectorAll('.sw-pill').forEach(b => b.classList.toggle('on', b.dataset.sub === subEl.dataset.t));
   }
+  window.scrollTo(0, 0);
 }
 // area Server in sola lettura: amministratore senza chiave da internet (il server rifiuterebbe comunque)
 function setRO() {
@@ -5065,43 +5071,35 @@ function setDots() {
   const m = srv()?.me || {}, n = m.pending || 0, mine = m.admin ? m.pending_mine ?? 0 : n;
   const on = { dispositivi: mine > 0, sicurezza: n - mine > 0, aggiornamenti: !!S.updAvail };
   $$('#view [data-dot]').forEach(d => d.hidden = !on[d.dataset.dot]);
-  $$('#view .scard').forEach(c => {
-    const any = [...c.querySelectorAll('[data-dot]')].some(x => !x.hidden);
-    const cd = c.querySelector('[data-cdot]'); if (cd) cd.hidden = !any;
+  $$('#view .sw-pane').forEach(pane => {
+    const any = [...pane.querySelectorAll('[data-dot]')].some(x => !x.hidden);
+    const cd = $(`#view [data-cdot="${pane.dataset.pane}"]`); if (cd) cd.hidden = !any;
   });
   const anyAll = Object.values(on).some(Boolean);
   if ($('#sideSetDot')) $('#sideSetDot').hidden = !anyAll;
 }
-// ricerca live stile ShadeTube: apre automaticamente le schede con risultati ed evidenzia le voci trovate;
-// svuotando il campo richiude esattamente come prima
+// ricerca live: mostra solo le voci corrispondenti fra tutte le categorie, svuotando torna alla categoria attiva
 const fold = t => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 function settingsFilter(raw) {
   const q = fold(raw.trim()), p = $('#view .setp'); if (!p) return;
   p.classList.toggle('q', !!q);
-  const saved = new Set(store.get('setCards', []));
   let shown = 0;
-  p.querySelectorAll('.scard').forEach(card => {
-    const cardMatch = !q || fold(card.dataset.k || '').includes(q);
-    let subHits = 0;
-    card.querySelectorAll('.stab').forEach(g => {
-      const items = [...g.querySelectorAll('.check, label.f, .list-item, .sbody > .row, .panel > .row, .seg, .tbset, .krow')];
-      const match = items.filter(el => !q || fold(el.textContent).includes(q));
-      const whole = !q || (!match.length && fold((g.getAttribute('aria-label') || '') + ' ' + (g.dataset.k || '')).includes(q));
-      let hits = 0;
-      items.forEach(el => { const ok = whole || match.includes(el); el.classList.toggle('nohit', !ok); hits += ok; });
-      g.querySelectorAll('.sbody > .sub, .panel > .small').forEach(el => el.classList.toggle('nohit', !whole));
-      g.hidden = !whole && !hits;
-      if (!g.hidden) subHits++;
-    });
-    const vis = !q || subHits > 0 || cardMatch;
-    card.hidden = !vis;
-    if (vis) shown++;
-    const open = q ? vis : saved.has(card.dataset.card);
-    card.classList.toggle('open', open);
-    card.querySelector('.scard-h')?.setAttribute('aria-expanded', open);
+  p.querySelectorAll('.stab').forEach(g => {
+    const items = [...g.querySelectorAll('.check, label.f, .list-item, .sbody > .row, .panel > .row, .seg, .tbset, .krow, .conn-blk')];
+    const match = items.filter(el => !q || fold(el.textContent).includes(q));
+    const whole = !q || (!match.length && fold(g.dataset.k || '').includes(q));
+    let hits = 0;
+    items.forEach(el => { const ok = whole || match.includes(el); el.classList.toggle('nohit', !ok); hits += ok; });
+    g.querySelectorAll('.sbody > .sub, .panel > .small').forEach(el => el.classList.toggle('nohit', !whole));
+    g.hidden = !!q && !whole && !hits;
+    if (!g.hidden) shown++;
+  });
+  p.querySelectorAll('.sw-pane').forEach(pane => {
+    const any = [...pane.querySelectorAll('.stab')].some(s => !s.hidden);
+    pane.hidden = !!q && !any;
   });
   const none = $('#setNone'); none.hidden = !q || shown > 0;
-  if (q && !shown) none.innerHTML = `Nessuna impostazione contiene «${esc(raw.trim())}». Prova con una parola più corta, come «qualità» o «tema».`;
+  if (q && !shown) none.innerHTML = `Nessuna impostazione contiene «${esc(raw.trim())}». Prova con una parola più corta, come «spotify», «qualità» o «tema».`;
 }
 /* ================= spazio: disco del server in uso e memoria di questo dispositivo ================= */
 // barra a segmenti: [{ v: byte, l: etichetta, c: colore }], il resto della barra è il libero

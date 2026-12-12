@@ -45,7 +45,11 @@ def _user():
 
 
 def sp_client_id():
-    return (os.environ.get("SPOTIFY_CLIENT_ID") or "").strip()
+    env = (os.environ.get("SPOTIFY_CLIENT_ID") or "").strip()
+    if env:
+        return env
+    row = db.one("SELECT value FROM settings WHERE key = 'spotify_client_id'")
+    return (row["value"] or "").strip() if row else ""
 
 
 def _parse_local_uri(uri):
@@ -345,7 +349,21 @@ def _sp_fetch_oauth_tracks(user, target):
 def api_oauth_info():
     cid = sp_client_id()
     auth = ytmusic.load_auth(_user(), "spotify")
-    return jsonify(available=bool(cid), client_id=cid or None, collegato=bool(auth), name=(auth or {}).get("name", ""))
+    return jsonify(available=bool(cid), client_id=cid or None, collegato=bool(auth),
+                   name=(auth or {}).get("name", ""), can_config=bool(g.who.get("admin")),
+                   from_env=bool((os.environ.get("SPOTIFY_CLIENT_ID") or "").strip()))
+
+
+@bp.put("/api/spotify/oauth/config")
+def api_oauth_config():
+    if not g.who.get("admin"):
+        return jsonify(error="Solo l'amministratore può impostare il Client ID Spotify"), 403
+    j = request.get_json(silent=True) or {}
+    cid = (j.get("client_id") or "").strip()
+    if cid and not re.match(r"^[A-Za-z0-9]{20,64}$", cid):
+        return jsonify(error="Client ID Spotify non valido (di solito 32 caratteri esadecimali)"), 400
+    db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('spotify_client_id', ?)", cid)
+    return jsonify(ok=True, available=bool(sp_client_id()), client_id=sp_client_id() or None)
 
 
 @bp.post("/api/spotify/oauth/token")
