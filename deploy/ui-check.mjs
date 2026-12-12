@@ -120,6 +120,14 @@ const ROUTES = [
 
           const sidePl = document.querySelector('#sidePl');
           if (!sidePl || !sidePl.querySelector('a')) errs.push('#sidePl vuoto');
+
+          const bell = document.querySelector('#hBell');
+          if (bell && getComputedStyle(bell).position === 'static') errs.push('#hBell ha position:static (.nbadge finisce fuori posto)');
+        }
+
+        if (route === 'impostazioni/admin') {
+          const pane = document.querySelector('#view .sw-pane.on');
+          if (!pane || pane.dataset.pane !== 'server') errs.push(`impostazioni/admin ha aperto "${pane?.dataset.pane || 'nessuno'}" invece di "server"`);
         }
 
         if (route === 'impostazioni/connessioni') {

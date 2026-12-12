@@ -5140,8 +5140,9 @@ function setTab(id) {
   const p = $('#view .setp'); if (!p) return;
   if ($('#setQ')?.value) { $('#setQ').value = ''; settingsFilter(''); }
   if (id && SET_ALIAS[id]) id = SET_ALIAS[id];
-  const targetSub = id ? p.querySelector(`.stab[data-t="${CSS.escape(id)}"]`) : null;
-  const targetCid = targetSub ? targetSub.dataset.card : (id && p.querySelector(`.sw-pane[data-pane="${CSS.escape(id)}"]`) ? id : '');
+  const directPane = id ? p.querySelector(`.sw-pane[data-pane="${CSS.escape(id)}"]`) : null;
+  const targetSub = !directPane && id ? p.querySelector(`.stab[data-t="${CSS.escape(id)}"]`) : null;
+  const targetCid = directPane ? id : (targetSub ? targetSub.dataset.card : '');
   const cid = targetCid || store.get('setCard', 'catalogo');
   const pane = p.querySelector(`.sw-pane[data-pane="${CSS.escape(cid)}"]`) || p.querySelector('.sw-pane');
   if (!pane) return;
