@@ -161,7 +161,13 @@ const I = {
   thumb: '<path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 21H7"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   pip: '<rect x="3" y="4" width="18" height="14" rx="2"/><rect x="12" y="10" width="7" height="6" rx="1" fill="currentColor"/>',
-  viz: '<path d="M4 14v-4M8 18V6M12 20V4M16 17V7M20 14v-4"/>'
+  viz: '<path d="M4 14v-4M8 18V6M12 20V4M16 17V7M20 14v-4"/>',
+  ytm: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor"/>',
+  disk: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  shield: '<path d="M12 3l7 3v5c0 5-3.2 8.7-7 10-3.8-1.3-7-5-7-10V6l7-3z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.8 3.6-6 8-6s8 2.2 8 6"/>',
+  pulse: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>'
 };
 const ic = (n, fill) => `<svg viewBox="0 0 24 24" fill="${fill ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n] || ''}</svg>`;
 
@@ -509,17 +515,27 @@ const NAV = [
   ['preferiti', 'Preferiti', 'heart'], ['jam', 'Jam', 'jam'], ['radio', 'Radio', 'radio'], ['amici', 'Amici', 'friends'], ['rete', 'Rete', 'globe'], ['offline', 'Offline', 'offline'], ['video', 'Video', 'film'],
   ['statistiche', 'Statistiche', 'stats'], ['scarica', 'Scarica', 'down'], ['impostazioni', 'Impostazioni', 'gear']
 ];
-// Sidebar desktop calibrata su ShadeTube (Shell.cpp):
-// - in alto sempre a vista: Home, Cerca, Libreria (nessun cassetto da aprire per arrivarci)
-// - un solo gruppo apribile «Altro» con tutte le sezioni secondarie (la pagina attiva resta visibile anche da chiuso)
+// Sidebar desktop identica a ShadeTube (Shell.cpp):
+// - in alto sempre a vista nello stesso ordine di ShadeTube: Home, Cerca, Libreria, Download, Radio, Statistiche
+// - un solo gruppo apribile «Altro» con esclusivamente le voci specifiche di Armony (la pagina attiva resta visibile anche da chiuso)
 // - «Impostazioni» fissata in fondo alla sidebar (.side-foot), fuori dallo scroll
 // Il telefono continua a usare la barra in basso personalizzabile (NAV, TABS_DEF).
-const NAV_MAIN = ['home', 'cerca', 'libreria'];
-const NAV_MORE = ['radio', 'video', 'offline', 'jam', 'amici', 'rete', 'statistiche', 'scarica', 'federazione'];
-const NAV_EXTRA = { federazione: ['Federazione', 'globe', '#/federazione'] };
+const NAV_MAIN = ['home', 'cerca', 'libreria', 'scarica', 'radio', 'statistiche'];
+const NAV_MORE = ['jam', 'amici', 'video', 'offline', 'ytm', 'rete', 'federazione'];
+const NAV_EXTRA = {
+  ytm: ['YouTube Music', 'ytm', '#/ytm'],
+  federazione: ['Federazione', 'globe', '#/federazione']
+};
 const navKey = r => r;
 function paintNav(activeR) {
-  const ok = h => h === 'federazione' ? !!access().admin && netOk() : (h !== 'rete' || can('rete')) && (h !== 'video' || (S.dl.url && can('download')));
+  const ok = h => {
+    if (h === 'federazione') return !!access().admin && netOk();
+    if (h === 'ytm') return typeof Fonti !== 'undefined' && Fonti.ytmOk();
+    if (h === 'rete') return can('rete');
+    if (h === 'video') return !!(S.dl.url && can('download'));
+    if (h === 'scarica') return can('download');
+    return true;
+  };
   const item = (h, sub) => { const [l, i, href] = NAV_EXTRA[h] || [...NAV.find(n => n[0] === h).slice(1), '#/' + h];
     return `<a href="${href}" data-r="${h}" title="${esc(l)}"${sub ? ' class="nitem"' : ''}>${ic(i)}<span class="lbl">${l}</span></a>`; };
   const mainVis = NAV_MAIN.filter(ok);
@@ -529,7 +545,7 @@ function paintNav(activeR) {
   const pinned = !open && moreVis.includes(cur) ? cur : '';
   const html = mainVis.map(h => item(h)).join('')
     + (pinned ? item(pinned) : '')
-    + (moreVis.length ? `<button class="ngrp" type="button" data-g="altro" aria-expanded="${open}" aria-controls="ng-altro" title="Altro"><span class="lbl">Altro</span>${ic('chev')}</button>
+    + (moreVis.length ? `<button class="ngrp" type="button" data-g="altro" aria-expanded="${open}" aria-controls="ng-altro" title="Altro (Armony)"><span class="lbl">Altro</span>${ic('chev')}</button>
       <div class="nsub${open ? ' open' : ''}" id="ng-altro"><div>${moreVis.map(h => item(h, true)).join('')}</div></div>` : '');
   if ($('#nav').dataset.k === html) return;
   $('#nav').dataset.k = html; $('#nav').innerHTML = html;
@@ -3246,7 +3262,7 @@ async function vNow() {
         <button class="btn sm" data-act="nowmore">${ic('more')} Azioni</button>
         ${typeof Viz !== 'undefined' ? `<button class="btn sm" id="nowVizBtn">${ic('viz')} Visualizzatore</button>` : ''}
         ${typeof Gusti !== 'undefined' && !t.web ? `<button class="btn sm${Gusti.VideoMode.isOn() ? ' on' : ''}" id="nowVidBtn">${ic('film')} Video</button>` : ''}
-        ${typeof MiniPip !== 'undefined' && MiniPip.ok() ? `<button class="btn sm desk-only" id="nowPipBtn">${ic('pip')} Mini-lettore</button>` : ''}
+        ${window.ARMONY_DESKTOP ? `<button class="btn sm desk-only" id="nowPipBtn">${ic('pip')} Mini-Player</button>` : (typeof MiniPip !== 'undefined' && MiniPip.ok() ? `<button class="btn sm desk-only" id="nowPipBtn">${ic('pip')} Mini-lettore</button>` : '')}
         <button class="btn sm" data-act="sleep">${ic('moon')} Timer</button>
         <button class="btn sm" data-act="speed">${ic('speed')} ${P.speed}×</button>
         <button class="btn sm" data-act="eq">${ic('sliders')} Equalizzatore</button>
@@ -3260,7 +3276,7 @@ async function vNow() {
   $('#nowVizM')?.addEventListener('click', () => Viz.toggle());
   $('#nowVidBtn')?.addEventListener('click', () => Gusti.VideoMode.toggle(true));
   if (typeof Gusti !== 'undefined' && Gusti.VideoMode.isOn()) Gusti.VideoMode.mount(t);
-  $('#nowPipBtn')?.addEventListener('click', () => MiniPip.open());
+  $('#nowPipBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP ? window.ARMONY_DESKTOP.toggleMini() : MiniPip.open());
   Marquee.all(view);
   Turntable.set($('#bigdisc .rec'), isPlaying(), true);  // il disco grande nasce già alla velocità del piccolo
   const pane = $('#nowPane');
@@ -4823,17 +4839,26 @@ I.user = '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>';
 // una colonna ordinata di schede comprimibili con icona, titolo, riepilogo, ricerca live e «Apri tutto».
 // I vecchi deep-link (#/impostazioni/aggiornamenti, /connessioni, /dispositivi, /utenti…) aprono la scheda giusta
 // e scorrono direttamente alla sotto-sezione. L'area Server (e Casse Bluetooth) resta in sola lettura da internet senza chiave.
+// Impostazioni: ordine e nomi calibrati esattamente su ShadeTube (SettingsPage.cpp),
+// con separazione netta Desktop vs Web/Android e sezione «Altro · Armony» per le funzioni specifiche di Armony.
 const SET_CARDS = [
-  ['catalogo', 'YouTube e Spotify', 'ytm', 'Accedi ai tuoi account, link pubblici e server musicali', ['connessioni', 'server']],
-  ['aspetto', 'Aspetto e temi', 'moon', 'Theme Studio, 10 temi curati, colore dinamico e densità', ['aspetto']],
-  ['ascolto', 'Audio e riproduzione', 'headphones', 'Qualità, cache, dissolvenza, normalizzazione, equalizzatore', ['ascolto']],
-  ['testi', 'Testi e sincronia', 'lyrics', 'LRCLIB, testi parola-per-parola e coda condivisa', ['testi']],
-  ['tastiera', 'Scorciatoie (Ctrl+K)', 'sliders', 'Command Palette e oltre 40 scorciatoie riconfigurabili', ['tastiera']],
-  ['filtri', 'Filtri e privacy', 'shield', 'Sessione privata, Explicit, musica AI, pausa 30gg e bloccati', ['filtri']],
-  ['casa', 'Casa, TV, casse e bot', 'wifi', 'DLNA/Chromecast, Snapcast, Bluetooth, Sveglia, HA, API, Bot', ['retecasa', 'tuttacasa', 'bluetooth', 'sveglia', 'homeassistant', 'chiaviapi', 'bot']],
-  ['profilo', 'Profilo e dispositivi', 'user', 'Avatar, nome, notifiche, dispositivi abbinati e Jam', ['profilo', 'notifiche', 'dispositivi', 'jam']],
-  ['dispositivo', 'Dispositivo e spazio', 'disk', 'Spazio usato, telefono, App Android, backup e ripristino', ['spazio', 'telefono', 'app', 'backup']],
-  ['server', 'Amministrazione', 'pulse', 'Aggiornamenti, utenti, sicurezza, salute libreria, stato e log', ['aggiornamenti', 'utenti', 'sicurezza', 'stato', 'disco', 'salute', 'youtube', 'indirizzo', 'trasferimento', 'registro']]
+  ['catalogo', 'Catalogo', 'lib', 'Server musicali Navidrome / Subsonic e sorgenti catalogo', ['server']],
+  ['connessioni', 'Connessioni', 'ytm', 'Account YouTube Music e Spotify, link pubblici e archivio ZIP', ['connessioni']],
+  ['riproduzione', 'Riproduzione', 'play', 'Qualità, dissolvenza, AutoMix DJ, SponsorBlock e coda condivisa', ['riproduzione']],
+  ['testi', 'Testi', 'lyrics', 'Testi sincronizzati, LRCLIB e parola-per-parola', ['testi']],
+  ['audio', 'Audio', 'sliders', 'Equalizzatore, AutoEq cuffie, Crossfeed, Loudness e volume notte', ['audio']],
+  ['aspetto', 'Aspetto', 'moon', 'Theme Studio, 10 temi curati, colore dinamico e densità', ['aspetto']],
+  ['finestra', 'Finestra e sistema', 'pip', 'Mini-Player, vassoio di sistema, cambia server e sync Spotify 6h', ['finestra']],
+  ['tastiera', 'Scorciatoie da tastiera', 'sliders', 'Command Palette (Ctrl+K) e scorciatoie personalizzabili', ['tastiera']],
+  ['download', 'Download e offline', 'down', 'Cache dei brani sul dispositivo, qualità offline e telefono', ['download', 'telefono']],
+  ['archiviazione', 'Archiviazione e backup', 'disk', 'Spazio occupato, esporta/importa impostazioni e ripristino', ['spazio', 'backup']],
+  ['jam', 'Jam', 'jam', 'Ascolta insieme, STUN e server TURN 5G', ['jam']],
+  ['filtri', 'Filtri e lista nera', 'shield', 'Sessione privata, Explicit, musica AI, pausa 30gg e bloccati', ['filtri']],
+  ['info', 'Informazioni e App', 'info', 'Versione, App Desktop (Windows/Linux) e App Android', ['app']],
+  // --- Altro (Armony) ---
+  ['profilo', 'Profilo e dispositivi', 'user', 'Avatar, nome, notifiche e dispositivi abbinati', ['profilo', 'notifiche', 'dispositivi'], true],
+  ['casa', 'Casa, TV e casse', 'wifi', 'DLNA/Chromecast, Snapcast, Bluetooth, Sveglia, HA, API e Bot', ['retecasa', 'tuttacasa', 'bluetooth', 'sveglia', 'homeassistant', 'chiaviapi', 'bot'], true],
+  ['server', 'Amministrazione', 'pulse', 'Aggiornamenti, utenti, sicurezza, salute libreria, stato e log', ['aggiornamenti', 'utenti', 'sicurezza', 'stato', 'disco', 'salute', 'youtube', 'indirizzo', 'trasferimento', 'registro'], true]
 ];
 const SET_SRV = new Set(['srv', 'sis']), SET_SRV_K = new Set(['bluetooth']);
 const setSrv = (a, k) => SET_SRV.has(a) || SET_SRV_K.has(k);
@@ -4865,32 +4890,41 @@ function vSettings(id = location.hash.split('/')[2]) {
   srv()?.me?.caps?.includes('homeassistant') && srv()?.session ? ['casa', 'homeassistant', 'Home Assistant', 'home', 'home assistant domotica automazioni casa yaml', '<div id="haBox"><p class="sub">Caricamento…</p></div>'] : null,
   srv()?.me?.caps?.includes('chiaviapi') && srv()?.session ? ['casa', 'chiaviapi', 'Chiavi API', 'lock', 'chiavi api homelab token gettone script plancia monitoraggio curl integrazione', '<div id="akBox"><p class="sub">Caricamento…</p></div>'] : null,
   srv()?.me?.caps?.includes('bot') ? ['casa', 'bot', 'Bot Telegram e Discord', 'send', 'bot telegram discord chat comandi notifiche collega', '<div id="botBox"><p class="sub">Caricamento…</p></div>'] : null,
-  ['ascolto', 'ascolto', 'Riproduzione e audio', 'headphones', 'audio qualità bitrate equalizzatore eq dissolvenza crossfade velocità volume notte replaygain normalizzazione visualizzatore iphone', `<div class="panel stack">
+  ['ascolto', 'riproduzione', 'Riproduzione', 'play', 'qualità bitrate dissolvenza crossfade velocità autoplay brani simili automix sponsorblock coda continua dispositivi', `<div class="panel stack">
     <div class="grid2">
-      <label class="f">Qualità<select data-p="quality">${opt(qOpts, P.quality)}</select></label>
+      <label class="f">Qualità streaming<select data-p="quality">${opt(qOpts, P.quality)}</select></label>
       <label class="f">Qualità con rete mobile<select data-p="qualityMobile">${opt({ same: 'Uguale', ...qOpts }, P.qualityMobile)}</select></label>
-      <label class="f">Qualità per l'offline<select data-p="offlineQ">${opt(qOpts, P.offlineQ)}</select></label>
-      <label class="f">Normalizzazione volume<select data-p="rg">${opt({ off: 'Spenta', track: 'Per brano', album: 'Per album' }, P.rg)}</select></label>
     </div>
-    <label class="f">Cache dei brani su questo dispositivo<select id="cacheMB">${opt({ 0: 'Spenta', 512: '500 MB', 1024: '1 GB', 2048: '2 GB', 5120: '5 GB' }, P.cacheMB ?? 1024)}</select></label>
-    <div class="row between" style="flex-wrap:nowrap;margin-top:calc(-1 * var(--s2))"><small id="cacheUse" style="color:var(--muted)">${bytes(ACache.size())} usati</small><button class="btn sm" data-act="cacheclear">Svuota la cache</button></div>
-    <p class="small" style="color:var(--muted);margin:0">Mentre ascolti, i prossimi brani della coda si scaricano prima: partono subito e senza rete. Col Wi-Fi due, in rete mobile uno, con «risparmio dati» nessuno.</p>
     <label class="f">Dissolvenza tra i brani: <span id="cfv">${P.crossfade ? P.crossfade + ' secondi' : 'spenta'}</span><input type="range" min="0" max="12" step="1" value="${P.crossfade}" id="cf"></label>
     <label class="check"><input type="checkbox" data-pb="autoplay" ${P.autoplay !== false ? 'checked' : ''}><span>Continua con brani simili<small>Quando la coda finisce, la musica prosegue con brani simili all'ultimo, come su Spotify.</small></span></label>
+    <label class="check"><input type="checkbox" data-pb="syncQueue" ${P.syncQueue ? 'checked' : ''}><span>Continua su altri dispositivi<small>Salva la coda sul server: apri Armony sul PC e riprendi da dove eri al telefono.</small></span></label>
+    <div class="row"><button class="btn" data-act="speed">${ic('speed')} Velocità: ${P.speed}×</button></div>
+  </div><div id="playProBox" class="stack" style="margin-top:var(--s4)"></div>`],
+
+  ['ascolto', 'audio', 'Audio', 'sliders', 'audio equalizzatore eq normalizzazione replaygain volume notte visualizzatore iphone autoeq cuffie crossfeed loudness dsp', `<div class="panel stack">
+    <label class="f">Normalizzazione volume<select data-p="rg">${opt({ off: 'Spenta', track: 'Per brano', album: 'Per album' }, P.rg)}</select></label>
     <label class="check"><input type="checkbox" data-pb="night" ${P.night ? 'checked' : ''}><span>Volume notte<small>Comprime la dinamica: i passaggi forti si abbassano, quelli piano si sentono. Utile di sera o in auto.</small></span></label>
     <label class="check"><input type="checkbox" data-pb="visualizer" ${P.visualizer ? 'checked' : ''}><span>Visualizzatore nella schermata In riproduzione</span></label>
     <label class="check"><input type="checkbox" data-pb="compat" ${P.compat ? 'checked' : ''}><span>Modalità compatibile<small>Disattiva equalizzatore, dissolvenza e trasmissione nelle Jam. Attivala se su iPhone la musica si ferma a schermo bloccato. Richiede di ricaricare la pagina.</small></span></label>
-    <div class="row"><button class="btn" data-act="eq">${ic('sliders')} Equalizzatore</button><button class="btn" data-act="speed">${ic('speed')} Velocità: ${P.speed}×</button></div>
+    <div class="row"><button class="btn" data-act="eq">${ic('sliders')} Equalizzatore 10 bande</button></div>
   </div><div id="audioProBox" class="stack" style="margin-top:var(--s4)"></div>`],
 
-  ['ascolto', 'testi', 'Testi e sincronizzazione', 'lyrics', 'lyrics lrclib coda continua dispositivi', `<div class="panel stack">
+  ['ascolto', 'testi', 'Testi', 'lyrics', 'lyrics lrclib testi sincronizzati karaoke traslitterazione', `<div class="panel stack">
     <label class="check"><input type="checkbox" data-pb="lyricsOnline" ${P.lyricsOnline ? 'checked' : ''}><span>Cerca i testi online se il server non li ha<small>Usa LRCLIB, un archivio libero di testi sincronizzati. Invia solo titolo, artista e durata del brano.</small></span></label>
-    <label class="check"><input type="checkbox" data-pb="syncQueue" ${P.syncQueue ? 'checked' : ''}><span>Continua su altri dispositivi<small>Salva la coda sul server: apri Armony sul PC e riprendi da dove eri al telefono.</small></span></label>
   </div>`],
 
   ['ascolto', 'aspetto', 'Aspetto', 'moon', 'tema chiaro scuro automatico colori nocturne amoled nord seppia accento copertina angoli carattere densità scala manopola onda barra in basso sezioni navigazione', '<div id="aspettoBox" class="stack"></div>'],
 
-  ['ascolto', 'tastiera', 'Scorciatoie da tastiera', 'sliders', 'scorciatoie tastiera tasti command palette ctrl+k rebind personalizza', '<div id="keysBox" class="stack"><p class="sub">Caricamento…</p></div>'],
+  window.ARMONY_DESKTOP ? ['dev', 'finestra', 'Finestra e sistema', 'pip', 'desktop finestra sistema vassoio tray mini player cambia server sync spotify 6 ore minimizzata', '<div id="deskWinBox" class="stack"><p class="sub">Caricamento impostazioni Desktop…</p></div>'] : null,
+
+  !NATIVE ? ['ascolto', 'tastiera', 'Scorciatoie da tastiera', 'sliders', 'scorciatoie tastiera tasti command palette ctrl+k rebind personalizza globali', '<div id="keysBox" class="stack"><p class="sub">Caricamento…</p></div>'] : null,
+
+  ['dev', 'download', 'Cache e offline', 'down', 'offline cache memoria precaricamento brani qualità download', `<div class="panel stack">
+    <label class="f">Qualità per l'offline<select data-p="offlineQ">${opt(qOpts, P.offlineQ)}</select></label>
+    <label class="f">Cache dei brani su questo dispositivo<select id="cacheMB">${opt({ 0: 'Spenta', 512: '500 MB', 1024: '1 GB', 2048: '2 GB', 5120: '5 GB' }, P.cacheMB ?? 1024)}</select></label>
+    <div class="row between" style="flex-wrap:nowrap;margin-top:calc(-1 * var(--s2))"><small id="cacheUse" style="color:var(--muted)">${bytes(ACache.size())} usati</small><button class="btn sm" data-act="cacheclear">Svuota la cache</button></div>
+    <p class="small" style="color:var(--muted);margin:0">Mentre ascolti, i prossimi brani della coda si scaricano prima: partono subito e senza rete. Col Wi-Fi due, in rete mobile uno, con «risparmio dati» nessuno.</p>
+  </div>`],
 
   ['ascolto', 'filtri', 'Filtri contenuti e privacy', 'shield', 'filtri sessione privata snooze pausa 30 giorni blocklist bloccati explicit espliciti ai musica intelligenza artificiale', '<div id="filtriBox" class="stack"><p class="sub">Caricamento…</p></div>'],
 
@@ -4946,17 +4980,22 @@ function vSettings(id = location.hash.split('/')[2]) {
 
   const byId = new Map(T.map(t => [t[1], t]));
   const ro = `<p class="ro-note" hidden>${ic('lock')}<span>Sola lettura. Da internet le impostazioni del server si cambiano solo da un dispositivo con chiave (l'app, o Armony aperta con HTTPS) oppure da casa o da Tailscale.</span></p>`;
-  const cards = SET_CARDS.map(([cid, title, icon, summary, kids]) => {
+  const cards = SET_CARDS.map(([cid, title, icon, summary, kids, isArmony]) => {
     const subs = kids.map(k => byId.get(k)).filter(Boolean);
-    return subs.length ? { cid, title, icon, summary, subs } : null;
+    return subs.length ? { cid, title, icon, summary, subs, isArmony: !!isArmony } : null;
   }).filter(Boolean);
 
-  const railHtml = cards.map(c => `<button type="button" class="sw-nav" data-card="${esc(c.cid)}">
+  let sepDone = false;
+  const railHtml = cards.map(c => {
+    let sep = '';
+    if (c.isArmony && !sepDone) { sepDone = true; sep = '<div class="sw-sep">Altro · Armony</div>'; }
+    return `${sep}<button type="button" class="sw-nav" data-card="${esc(c.cid)}">
     <span class="sw-ic">${ic(c.icon)}</span>
     <span class="sw-tx"><b>${esc(c.title)}${c.cid === 'server' && ds?.name ? ` <small class="scard-tag">${esc(ds.name)}</small>` : ''}</b><small>${esc(c.summary)}</small></span>
     <i class="dot" data-cdot="${esc(c.cid)}" hidden></i>
     <span class="sw-ch mobile-only">${ic('chevr')}</span>
-  </button>`).join('');
+  </button>`;
+  }).join('');
 
   const panesHtml = cards.map(c => {
     const pills = c.subs.length > 1
@@ -5048,14 +5087,20 @@ function vSettings(id = location.hash.split('/')[2]) {
   if (typeof Temi !== 'undefined') Temi.renderStudio($('#aspettoBox'));
   if (typeof Palette !== 'undefined' && $('#keysBox')) Palette.renderShortcuts($('#keysBox'));
   if (typeof Filtri !== 'undefined' && $('#filtriBox')) Filtri.renderSettings($('#filtriBox'));
-  if (typeof AudioPro !== 'undefined' && $('#audioProBox')) AudioPro.renderSettings($('#audioProBox'));
+  if (typeof AudioPro !== 'undefined') {
+    if ($('#playProBox')) AudioPro.renderPlaybackSettings($('#playProBox'));
+    if ($('#audioProBox')) AudioPro.renderSettings($('#audioProBox'));
+  }
+  if (window.ARMONY_DESKTOP && $('#deskWinBox')) renderDesktopWindow($('#deskWinBox'));
   setTab(id); setRO(); setDots();
   if (adm && ds?.session) Disp.fresh(ds, true).then(() => { setRO(); setDots(); });
 }
 // Seleziona categoria + sotto-scheda esatta (zero scroll infinito; tutti i vecchi deep-link funzionano)
+const SET_ALIAS = { ascolto: 'audio', dispositivo: 'archiviazione', app: 'info' };
 function setTab(id) {
   const p = $('#view .setp'); if (!p) return;
   if ($('#setQ')?.value) { $('#setQ').value = ''; settingsFilter(''); }
+  if (id && SET_ALIAS[id]) id = SET_ALIAS[id];
   const targetSub = id ? p.querySelector(`.stab[data-t="${CSS.escape(id)}"]`) : null;
   const targetCid = targetSub ? targetSub.dataset.card : (id && p.querySelector(`.sw-pane[data-pane="${CSS.escape(id)}"]`) ? id : '');
   const cid = targetCid || store.get('setCard', 'catalogo');
@@ -5209,6 +5254,30 @@ const inviteLink = c => `${pubBase(srv())}/#/invito/${fmtCode(c)}`;
 // releases/latest/download/armony.apk (link e QR) porta sempre all'ultima senza passare dal server
 const APK_REPO = window.ARMONY_APP?.repo || 'Giggi-98/Armony';
 const apkUrl = () => `https://github.com/${APK_REPO}/releases/latest/download/armony.apk`;
+async function renderDesktopWindow(box) {
+  if (!box || !window.ARMONY_DESKTOP) return;
+  const dk = await window.ARMONY_DESKTOP.info().catch(() => null);
+  const pr = await window.ARMONY_DESKTOP.getPrefs().catch(() => ({}));
+  if (!box.isConnected || !dk) return;
+  box.innerHTML = `<div class="panel stack">
+    <div class="row between">
+      <div><span class="mono-label">App Desktop Armony</span><h3 style="margin:2px 0 0">Finestra, vassoio e Mini-Player <span class="tag ok">v${esc(dk.version || '')}</span></h3></div>
+    </div>
+    <p class="sub" style="margin:0">Server collegato: <code>${esc(dk.serverUrl || location.origin)}</code></p>
+    <div class="row">
+      <button type="button" class="btn primary" id="dkMiniBtn">${ic('pip')} Apri Mini-Player (Ctrl+Alt+M)</button>
+      <button type="button" class="btn" id="dkSrvBtn">Cambia server Armony</button>
+    </div>
+    <label class="check"><input type="checkbox" id="dkTrayChk" ${pr.closeToTray !== false ? 'checked' : ''}><span>Chiudi nel vassoio di sistema<small>Chiudendo la finestra, Armony continua a suonare in background nel vassoio.</small></span></label>
+    <label class="check"><input type="checkbox" id="dkMinChk" ${pr.startMinimized ? 'checked' : ''}><span>Avvia minimizzata nel vassoio<small>All'apertura parte nascosta nel vassoio senza mostrare la finestra principale.</small></span></label>
+    <label class="check"><input type="checkbox" id="dkSyncChk" ${pr.autoSyncSpotify !== false ? 'checked' : ''}><span>Risincronizza Spotify automaticamente ogni 6 ore<small>Aggiorna in background le tue playlist Spotify verso il server per tutti i tuoi dispositivi.</small></span></label>
+  </div>`;
+  $('#dkMiniBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP.toggleMini());
+  $('#dkSrvBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP.openServerPicker());
+  $('#dkTrayChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ closeToTray: e.target.checked }));
+  $('#dkMinChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ startMinimized: e.target.checked }));
+  $('#dkSyncChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ autoSyncSpotify: e.target.checked }));
+}
 const deskUrl = file => `https://github.com/${APK_REPO}/releases/latest/download/${file}`;
 async function refreshApk() {
   const box = $('#apkBox'); if (!box) return;
@@ -5218,28 +5287,18 @@ async function refreshApk() {
   if ($('#apkBox') !== box) return;
   const dkBlock = dkInfo
     ? `<h3 style="margin:0 0 var(--s1)">App Desktop Armony <span class="tag ok">v${esc(dkInfo.version || '')}</span></h3>
-       <p class="sub">Connessa a <code>${esc(dkInfo.serverUrl || location.origin)}</code> · scorciatoie globali attive, Mini-Player (<code>Ctrl+Alt+M</code>) e ponte di accesso integrato per Spotify e YouTube Music.</p>
-       <div class="row" style="margin-bottom:var(--s3)">
-         <button class="btn primary" id="dkMiniBtn">Apri Mini-Player</button>
-         <button class="btn" id="dkSrvBtn">Cambia server</button>
-       </div>
-       <label class="check"><input type="checkbox" id="dkTrayChk" ${dkInfo.closeToTray ? 'checked' : ''}><span>Chiudi nel vassoio di sistema (continua a suonare in background)</span></label>
-       <label class="check"><input type="checkbox" id="dkSyncChk" ${dkInfo.autoSyncSpotify ? 'checked' : ''}><span>Risincronizza Spotify automaticamente ogni 6 ore verso il server</span></label>
+       <p class="sub">Connessa a <code>${esc(dkInfo.serverUrl || location.origin)}</code> · server Armony <b>${esc(srv()?.me?.version || '')}</b>. Gestisci Mini-Player, vassoio e cambio server in <a href="#/impostazioni/finestra">Finestra e sistema</a>.</p>
        <hr style="border:0;border-top:1px solid var(--line);margin:var(--s5) 0">`
-    : `<h3 style="margin:0 0 var(--s1)">App Desktop (Windows e Linux)</h3>
+    : (!window.ARMONY_APP ? `<h3 style="margin:0 0 var(--s1)">App Desktop (Windows e Linux)</h3>
        <p class="sub">Lettore nativo per PC${a?.version ? ` (ultima versione: <b>${esc(a.version)}</b>)` : ''}: System Tray, scorciatoie multimediali globali, Mini-Player in 3 modalità e <b>accesso integrato a Spotify e YouTube Music senza Client ID</b> sincronizzato su tutti i tuoi dispositivi.</p>
        <div class="row" style="margin-bottom:var(--s5)">
          <a class="btn primary" href="${esc(deskUrl('armony-desktop.exe'))}">${ic('down')} Scarica per Windows (.exe)</a>
          <a class="btn" href="${esc(deskUrl('armony-desktop.AppImage'))}">${ic('down')} Scarica per Linux (.AppImage)</a>
-       </div>`;
+       </div>` : '');
   box.innerHTML = `${dkBlock}
     <h3 style="margin:0 0 var(--s1)">${window.ARMONY_APP ? 'Passala a un amico' : 'App Android'}</h3>
     <p class="sub">${window.ARMONY_APP ? 'Fagli inquadrare il codice: scarica l\'ultima versione dell\'app.' : `L'app per Android${a?.version ? ` (ultima versione: <b>${esc(a.version)}</b>)` : ''}: musica a schermo spento, comandi nella notifica, anche senza server. Il link porta sempre all'ultima versione.`}</p>
     <div class="row"><a class="btn primary" href="${esc(url)}">${ic('down')} Scarica l'app</a><button class="btn" id="apkQr">QR code</button></div>`;
-  $('#dkMiniBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP.toggleMini());
-  $('#dkSrvBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP.openServerPicker());
-  $('#dkTrayChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ closeToTray: e.target.checked }));
-  $('#dkSyncChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ autoSyncSpotify: e.target.checked }));
   $('#apkQr').onclick = () => {
     const d = $('#dlg2');
     d.innerHTML = `<h3>App Android</h3><p class="sub">Inquadra il codice con la fotocamera del telefono: si scarica l'ultima versione. Android chiede di consentire l'installazione dal browser una volta sola.</p>

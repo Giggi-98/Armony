@@ -323,13 +323,26 @@ const AudioPro = (() => {
     }
   }
 
+  function renderPlaybackSettings(box) {
+    if (!box) return;
+    box.innerHTML = `<div class="panel stack">
+      <div><span class="mono-label">Riproduzione avanzata</span><h3 style="margin:2px 0 0">AutoMix DJ, Smart Crossfade e SponsorBlock</h3></div>
+      <label class="check"><input type="checkbox" id="apAutomix" ${cfg.automix ? 'checked' : ''}><span>AutoMix DJ (beat-match ±6% e transizione fluida)<small>Allinea automaticamente il tempo fra brani compatibili e sfuma senza buchi. Mantiene intatto il gapless fra tracce consecutive dello stesso album.</small></span></label>
+      <label class="check"><input type="checkbox" id="apSmartFade" ${cfg.smartFade ? 'checked' : ''}><span>Smart Crossfade (salta i silenzi finali)<small>Anticipa la dissolvenza quando il brano scende sotto −46 dBFS in chiusura.</small></span></label>
+      <label class="check"><input type="checkbox" id="apSb" ${cfg.sponsorblock ? 'checked' : ''}><span>SponsorBlock su YouTube Music<small>Salta automaticamente parti non musicali, intro, outro e sponsor (query privacy k-anonymity SHA-256 in cache sul server).</small></span></label>
+    </div>`;
+    $('#apAutomix').onchange = e => { cfg.automix = e.target.checked; saveCfg(); };
+    $('#apSmartFade').onchange = e => { cfg.smartFade = e.target.checked; saveCfg(); };
+    $('#apSb').onchange = e => { cfg.sponsorblock = e.target.checked; saveCfg(); if (cfg.sponsorblock) loadSponsorBlock(currentTrack()); else clearSbMarkers(); };
+  }
+
   // ==================== UI IMPOSTAZIONI AUDIO PRO ====================
   function renderSettings(box) {
     if (!box) return;
     const dk = devKey(), prof = curProfile();
     box.innerHTML = `<div class="panel stack">
       <div class="row between">
-        <div><span class="mono-label">Motore Audio Pro · ShadeTube DSP</span><h3 style="margin:2px 0 0">AutoEq cuffie, Crossfeed, Loudness e AutoMix</h3></div>
+        <div><span class="mono-label">Motore Audio Pro · DSP</span><h3 style="margin:2px 0 0">AutoEq cuffie, Crossfeed e Loudness</h3></div>
       </div>
 
       <div class="grid2">
@@ -347,14 +360,10 @@ const AudioPro = (() => {
         </select></label>
       </div>
 
-      <label class="check"><input type="checkbox" id="apAutomix" ${cfg.automix ? 'checked' : ''}><span>AutoMix DJ (beat-match ±6% e transizione fluida)<small>Allinea automaticamente il tempo fra brani compatibili e sfuma senza buchi. Mantiene intatto il gapless fra tracce consecutive dello stesso album.</small></span></label>
-      <label class="check"><input type="checkbox" id="apSmartFade" ${cfg.smartFade ? 'checked' : ''}><span>Smart Crossfade (salta i silenzi finali)<small>Anticipa la dissolvenza quando il brano scende sotto −46 dBFS in chiusura.</small></span></label>
-      <label class="check"><input type="checkbox" id="apSb" ${cfg.sponsorblock ? 'checked' : ''}><span>SponsorBlock su YouTube Music<small>Salta automaticamente parti non musicali, intro, outro e sponsor (query privacy k-anonymity SHA-256 in cache sul server).</small></span></label>
-
       <div class="conn-blk">
         <div class="row between">
           <div><b>AutoEq cuffie (${esc(dk === 'default' ? 'profilo predefinito' : 'cuffia: ' + dk)})</b>
-          <small style="display:block">${prof ? `Attivo: <b>${esc(prof.name)}</b> (${prof.filters.length} filtri · preamp ${prof.preamp} dB)` : 'Cerca fra oltre 9.000 modelli di cuffie (oratory1990, Crinacle, RTINGS) o incolla ParametricEQ.'}</small></div>
+          <small style="display:block">${prof ? `Attivo: <b>${esc(prof.name)}</b> (${prof.filters.length} filtri · preamp ${prof.preamp} dB)` : 'Cerca fra oltre 8.800 modelli di cuffie (oratory1990, Crinacle, RTINGS) o incolla ParametricEQ.'}</small></div>
           <label class="check" style="margin:0"><input type="checkbox" id="apAeqOn" ${cfg.autoeqOn ? 'checked' : ''}><span>Attivo</span></label>
         </div>
         ${capOk() ? `<div class="row" style="gap:6px">
@@ -368,9 +377,6 @@ const AudioPro = (() => {
 
     $('#apCf').onchange = e => { cfg.crossfeed = e.target.value; saveCfg(); applyCrossfeed(); };
     $('#apLoud').onchange = e => { cfg.loudness = e.target.value; saveCfg(); applyLoudness(); };
-    $('#apAutomix').onchange = e => { cfg.automix = e.target.checked; saveCfg(); };
-    $('#apSmartFade').onchange = e => { cfg.smartFade = e.target.checked; saveCfg(); };
-    $('#apSb').onchange = e => { cfg.sponsorblock = e.target.checked; saveCfg(); if (cfg.sponsorblock) loadSponsorBlock(currentTrack()); else clearSbMarkers(); };
     $('#apAeqOn').onchange = e => { cfg.autoeqOn = e.target.checked; saveCfg(); applyAutoEq(); };
     $('#apAeqClr')?.addEventListener('click', () => { delete cfg.autoeqByDev[dk]; cfg.autoeqOn = false; saveCfg(); applyAutoEq(); renderSettings(box); toast('Profilo AutoEq rimosso.'); });
 
@@ -429,5 +435,5 @@ const AudioPro = (() => {
     });
   }
 
-  return { init, attach, applyAll, onTick, openSmartReorder, renderSettings };
+  return { init, attach, applyAll, onTick, openSmartReorder, renderSettings, renderPlaybackSettings };
 })();

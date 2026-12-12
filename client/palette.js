@@ -483,7 +483,7 @@ const Palette = (() => {
     { id: 'lyrics-karaoke', label: 'Testo modalità Karaoke', cat: 'Vista', def: 'Shift+L', icon: 'lyrics', run: () => { P.karaoke = !P.karaoke; savePrefs(); location.hash = '#/testo'; } },
     { id: 'lyrics-earlier', label: 'Anticipa testo (−0,25s)', cat: 'Vista', def: 'Ctrl+Shift+ArrowLeft', icon: 'chevl', run: () => nudgeLyr(-0.25) },
     { id: 'lyrics-later', label: 'Ritarda testo (+0,25s)', cat: 'Vista', def: 'Ctrl+Shift+ArrowRight', icon: 'chevr', run: () => nudgeLyr(0.25) },
-    { id: 'mini-pip', label: 'Mini-player flottante (Document PiP)', cat: 'Vista', def: 'Ctrl+Shift+M', icon: 'film', run: () => typeof MiniPip !== 'undefined' && MiniPip.open('wide') },
+    { id: 'mini-pip', label: window.ARMONY_DESKTOP ? 'Apri / chiudi Mini-Player Desktop' : 'Mini-player flottante (Document PiP)', cat: 'Vista', def: 'Ctrl+Shift+M', icon: 'film', run: () => window.ARMONY_DESKTOP ? window.ARMONY_DESKTOP.toggleMini() : (typeof MiniPip !== 'undefined' && MiniPip.open('wide')) },
     { id: 'toggle-sidebar', label: 'Comprimi / espandi barra laterale', cat: 'Vista', def: 'Ctrl+B', icon: 'list', run: () => $('#sideFold')?.click() },
     { id: 'sidebar-more', label: 'Mostra / nascondi «Altro» nella sidebar', cat: 'Vista', def: '', icon: 'chev', run: () => navToggle('altro') },
     { id: 'toggle-theme', label: 'Cambia tema Chiaro / Scuro', cat: 'Vista', def: '', icon: 'moon', run: () => $('#themeBtn')?.click() },
@@ -831,8 +831,16 @@ const Palette = (() => {
   function renderShortcuts(box) {
     if (!box) return;
     const cats = [...new Set(ACTIONS.map(a => a.cat))];
-    box.innerHTML = `<div class="panel stack">
-      <div class="row between"><p class="small" style="color:var(--muted);margin:0">Clicca un tasto per cambiarlo, premi <b>Backspace</b> per svuotarlo o <b>Esc</b> per annullare.</p>
+    const globalDesk = window.ARMONY_DESKTOP ? `<div class="panel stack" style="margin-bottom:var(--s4)">
+      <div><span class="mono-label">App Desktop</span><h3 style="margin:2px 0 0">Scorciatoie globali di sistema</h3></div>
+      <p class="small" style="color:var(--muted);margin:0">Funzionano anche quando Armony è ridotta nel vassoio o stai usando un altro programma.</p>
+      <div class="krow"><span class="grow">Riproduci / Pausa</span><span class="cp-k">Play / Pausa</span></div>
+      <div class="krow"><span class="grow">Brano successivo / precedente</span><span class="cp-k">Avanti / Indietro</span></div>
+      <div class="krow"><span class="grow">Apri o chiudi Mini-Player</span><span class="cp-k">Ctrl + Alt + M</span></div>
+      <div class="krow"><span class="grow">Mostra o nascondi Armony</span><span class="cp-k">Ctrl + Alt + A</span></div>
+    </div>` : '';
+    box.innerHTML = `${globalDesk}<div class="panel stack">
+      <div class="row between"><p class="small" style="color:var(--muted);margin:0">Scorciatoie in-app: clicca un tasto per cambiarlo, premi <b>Backspace</b> per svuotarlo o <b>Esc</b> per annullare.</p>
       <div class="row"><button type="button" class="btn sm" id="kHelp">Scheda rapida (?)</button><button type="button" class="btn sm" id="kReset">Ripristina predefiniti</button></div></div>
       ${cats.map(cat => `<div class="kcat">${esc(cat)}</div>${ACTIONS.filter(a => a.cat === cat).map(a => `<div class="krow"><span class="grow">${esc(a.label)}</span><button type="button" class="kbind" data-kid="${esc(a.id)}">${esc(prettyCombo(bindingOf(a.id)))}</button></div>`).join('')}`).join('')}
     </div>`;

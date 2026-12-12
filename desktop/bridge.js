@@ -19,7 +19,9 @@ const YTM_LOGIN_URL =
   encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=' +
     encodeURIComponent('https://music.youtube.com/'));
 
-const SPOTIFY_OPEN_URL = 'https://open.spotify.com/';
+const SPOTIFY_COLLECTION_URL = 'https://open.spotify.com/collection/tracks';
+const SPOTIFY_LOGIN_URL =
+  'https://accounts.spotify.com/login?continue=' + encodeURIComponent(SPOTIFY_COLLECTION_URL);
 
 function chromeUserAgent(baseUa) {
   return String(baseUa || '')
@@ -140,12 +142,11 @@ async function fetchAllSpotifyLibrary(bearer, clientToken, onProgress) {
       try {
         const page = await spFetchJson(tUrl, bearer, clientToken);
         for (const row of page.items || []) {
-          const t = normSpotifyTrack(row && row.track);
+          const t = normSpotifyTrack(row && (row.track || row.item));
           if (t) tracks.push(t);
         }
         tUrl = page.next || '';
       } catch (err) {
-        // Playlist editoriali Spotify o non accessibili: salta senza bloccare le altre
         if (err.status === 403 || err.status === 404) break;
         throw err;
       }
@@ -257,7 +258,7 @@ async function loginYtm(parentWin, { serverUrl, token, allowedOrigin }, onProgre
   });
 }
 
-async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, silent = false }, onProgress = () => {}) {
+async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, silent = false, preferCollection = false }, onProgress = () => {}) {
   const base = validateServerUrl(serverUrl, allowedOrigin);
   if (!token) throw new Error('Accedi prima al tuo server Armony.');
 
@@ -269,7 +270,13 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
   let capturedClientToken = '';
   let verifiedBearer = false;
 
-  const filter = { urls: ['https://api.spotify.com/*', 'https://api-partner.spotify.com/*'] };
+  const filter = {
+    urls: [
+      'https://api.spotify.com/*',
+      'https://api-partner.spotify.com/*',
+      'https://spclient.wg.spotify.com/*',
+    ],
+  };
   const onBeforeSend = (details, callback) => {
     const hdrs = details.requestHeaders || {};
     for (const [k, v] of Object.entries(hdrs)) {
@@ -289,13 +296,14 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
     let settled = false;
     let timer = null;
     let syncing = false;
-    let navigatedCollection = false;
+    let landedAt = 0;
+    let triedTokenEndpoint = false;
     const startedAt = Date.now();
 
     const win = new BrowserWindow({
       parent: silent ? undefined : (parentWin || undefined),
       show: !silent,
-      width: 540,
+      width: 520,
       height: 740,
       title: 'Armony — Accedi a Spotify',
       backgroundColor: '#0b0e16',
@@ -325,23 +333,34 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
     const trySync = async () => {
       if (settled || syncing || win.isDestroyed()) return;
       try {
+        const curUrl = win.webContents.getURL() || '';
         const spCookies = await ses.cookies.get({ url: 'https://open.spotify.com', name: 'sp_dc' });
         const hasSession = Array.isArray(spCookies) && spCookies.length > 0 && Boolean(spCookies[0].value);
 
-        // In modalità silenziosa, se la sessione è scaduta dopo 12s mostra la finestra o termina
-        if (silent && !hasSession && Date.now() - startedAt > 12000) {
+        // In modalità silenziosa, se Spotify reindirizza al login o manca sp_dc dopo 12s, segnala scadenza
+        if (silent && ((!hasSession && Date.now() - startedAt > 12000) || curUrl.startsWith('https://accounts.spotify.com'))) {
           done(new Error('Sessione Spotify scaduta: accedi di nuovo da Impostazioni → Connessioni.'));
           return;
         }
-        if (!hasSession) return;
+        // Aspetta che l'utente completi il login e atterri su open.spotify.com
+        if (!hasSession || !curUrl.startsWith('https://open.spotify.com')) return;
 
-        // Se l'utente ha appena fatto login ma non abbiamo ancora catturato un Bearer, apri la sua libreria
-        const curUrl = win.webContents.getURL() || '';
-        if (!capturedBearer && !navigatedCollection && curUrl.startsWith('https://open.spotify.com')) {
-          navigatedCollection = true;
-          win.loadURL('https://open.spotify.com/collection/tracks', { userAgent: ua }).catch(() => {});
-          return;
+        if (!landedAt) landedAt = Date.now();
+
+        // Fallback stesso-dominio dentro la tab autenticata se il Web Player tarda a chiamare api.spotify.com
+        if (!capturedBearer && !triedTokenEndpoint && Date.now() - landedAt > 2500) {
+          triedTokenEndpoint = true;
+          try {
+            const tok = await win.webContents.executeJavaScript(
+              `fetch('/get_access_token?reason=transport&productType=web_player', { credentials: 'include' })
+                .then(r => r.ok ? r.json() : null)
+                .then(j => (j && !j.isAnonymous && j.accessToken) ? j.accessToken : '')
+                .catch(() => '')`
+            );
+            if (typeof tok === 'string' && tok.length > 20) capturedBearer = tok;
+          } catch {}
         }
+
         if (!capturedBearer) return;
 
         syncing = true;
@@ -349,13 +368,9 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
         try {
           await spFetchJson('https://api.spotify.com/v1/me', capturedBearer, capturedClientToken);
           verifiedBearer = true;
-        } catch (err) {
-          // Token anonimo: attendi che il Web Player completi il login
+        } catch {
+          capturedBearer = '';
           syncing = false;
-          if (!navigatedCollection) {
-            navigatedCollection = true;
-            win.loadURL('https://open.spotify.com/collection/tracks', { userAgent: ua }).catch(() => {});
-          }
           return;
         }
 
@@ -402,8 +417,9 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
     win.on('closed', () => done(new Error('Accesso Spotify annullato.')));
     timer = setInterval(trySync, 1500);
 
-    onProgress(silent ? 'Sincronizzo Spotify in background…' : 'Apro la finestra di accesso Spotify…');
-    win.loadURL(SPOTIFY_OPEN_URL, { userAgent: ua }).catch(err => done(err));
+    const startUrl = (silent || preferCollection) ? SPOTIFY_COLLECTION_URL : SPOTIFY_LOGIN_URL;
+    onProgress(silent ? 'Sincronizzo Spotify in background…' : (preferCollection ? 'Sincronizzo la tua libreria Spotify…' : 'Apro la finestra di accesso Spotify…'));
+    win.loadURL(startUrl, { userAgent: ua }).catch(err => done(err));
   });
 }
 

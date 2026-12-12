@@ -530,7 +530,7 @@ function registerIpc() {
   ipcMain.handle('bridge:sync', async (_ev, { svc, serverUrl, token, silent }) => {
     const allowedOrigin = activeOrigin();
     if (svc === 'spotify') {
-      return Bridge.loginOrSyncSpotify(mainWin, { serverUrl, token, allowedOrigin, silent: Boolean(silent) }, emitProgress);
+      return Bridge.loginOrSyncSpotify(mainWin, { serverUrl, token, allowedOrigin, silent: Boolean(silent), preferCollection: true }, emitProgress);
     }
     throw new Error('Sync non supportata per questo servizio.');
   });

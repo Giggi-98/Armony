@@ -352,7 +352,8 @@ const Fonti = (() => {
               : isDesk
                 ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (1 account Spotify per utente, zero Client ID).</small>
                    <div class="row"><button class="btn primary" id="spDeskLogin">${ic('user')} Accedi con Spotify</button></div>`
-                : `<small>Per collegare il tuo account Spotify senza Client ID e sincronizzare playlist private e «Brani che ti piacciono» su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b> (fa da ponte verso questo server).</small>`}
+                : `<small>Per collegare il tuo account Spotify senza Client ID e sincronizzare playlist private e «Brani che ti piacciono» su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b> (fa da ponte verso questo server).</small>
+                   <div class="row"><a class="btn sm" href="#/impostazioni/info">${ic('down')} Scarica App Desktop</a></div>`}
             <div id="spDeskProg" class="small" style="color:var(--muted)"></div>
           </div>
 
@@ -395,7 +396,8 @@ const Fonti = (() => {
               : isDesk
                 ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (zero configurazione).</small>
                    <div class="row"><button class="btn primary" id="ytmDeskLogin">${ic('ytm')} Accedi con YouTube Music</button></div>`
-                : `<small>Il catalogo aperto e lo streaming funzionano già qui senza login. Per collegare il tuo account personale (playlist private e 256k Max) su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b>.</small>`}
+                : `<small>Il catalogo aperto e lo streaming funzionano già qui senza login. Per collegare il tuo account personale (playlist private e 256k Max) su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b>.</small>
+                   <div class="row"><a class="btn sm" href="#/impostazioni/info">${ic('down')} Scarica App Desktop</a></div>`}
             <div id="ytmDeskProg" class="small" style="color:var(--muted)"></div>
           </div>
 

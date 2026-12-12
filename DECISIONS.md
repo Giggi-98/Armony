@@ -27,6 +27,17 @@ Perché il sistema è fatto così e cos'altro era sul tavolo. `LEGGIMI.md` dice
 
 ---
 
+## 2026-12-12 — Allineamento 1-a-1 di Sidebar e Impostazioni a ShadeTube, separazione Web vs Desktop e fix login Spotify Desktop
+**Contesto:** durante il primo test reale dell'App Desktop sono emersi tre punti: (1) «Accedi con Spotify» apriva `open.spotify.com` (pagina web player generica) invece della schermata di login `accounts.spotify.com/login`; (2) sidebar e Impostazioni mescolavano voci di ShadeTube e voci specifiche di Armony senza seguire l'ordine esatto di ShadeTube; (3) alcune funzioni (vassoio, Mini-Player nativo vs Document PiP, scorciatoie globali, link di download Desktop) andavano mostrate solo nell'ambiente in cui hanno senso.
+**Scelta:**
+- **Login Spotify Desktop (`desktop/bridge.js`):** `login('spotify')` apre direttamente `https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2Fcollection%2Ftracks`, attende l'arrivo su `open.spotify.com` con cookie `sp_dc` valido e cattura il Bearer autenticato da `api.spotify.com`/`api-partner.spotify.com`/`spclient.wg.spotify.com` con fallback same-origin `/get_access_token`. `sync('spotify')` continua ad aprire direttamente `/collection/tracks` per non mostrare il login quando la sessione è già valida.
+- **Sidebar sinistra identica a ShadeTube (`Shell.cpp`):** voci principali sempre visibili `Home`, `Cerca`, `Libreria`, `Download`, `Radio`, `Statistiche`; un'unica sezione apribile **«Altro»** dedicata esclusivamente alle funzioni specifiche di Armony (`Jam`, `Amici`, `Video`, `Offline`, `YouTube Music`, `Rete`, `Federazione`).
+- **Impostazioni identiche a ShadeTube (`SettingsPage.cpp` `kCardIds`):** stesso ordine esatto (`Catalogo`, `Connessioni`, `Riproduzione`, `Testi`, `Audio`, `Aspetto`, `Finestra e sistema`, `Scorciatoie da tastiera`, `Download e offline`, `Archiviazione e backup`, `Jam`, `Filtri e lista nera`, `Informazioni e App`) seguito dal divisore **«Altro · Armony»** (`Profilo e dispositivi`, `Casa, TV e casse`, `Amministrazione`).
+- **Separazione Web vs Desktop vs Android:** `Finestra e sistema`, scorciatoie globali di sistema, Mini-Player nativo Electron e login diretto Spotify/YTM compaiono solo in `window.ARMONY_DESKTOP`; nel browser compaiono Document PiP e i link di download dell'App Desktop; i banner «Scarica App Desktop» spariscono dentro l'App Desktop e su Android.
+**Alternative scartate:** mantenere un'unica vista impostazioni/pulsanti identica tra Web e Desktop (creava doppioni come Document PiP dentro Electron o banner «Scarica App Desktop» dentro l'App Desktop stessa).
+**Conseguenze:** `Riproduzione` e `Audio` sono ora due pannelli distinti e leggeri come in ShadeTube; i vecchi deep link (`#/impostazioni/ascolto`, `#/impostazioni/dispositivo`) restano funzionanti tramite `SET_ALIAS`.
+**Da rivedere se:** vengono aggiunte nuove sezioni principali in ShadeTube o nuovi permessi/piattaforme (es. macOS).
+
 ## 2026-12-12 — App Desktop Armony (Electron) e Ponte di Accesso Spotify / YouTube Music senza Client ID
 **Contesto:** collegare account personali Spotify (playlist private e «Brani che ti piacciono») e YouTube Music (playlist private, cronologia, 256k Max) da un normale browser costringerebbe l'utente a creare app sviluppatore / Client ID o copiare manualmente cookie/cURL da DevTools. Allo stesso tempo servivano funzionalità desktop native calibrate su ShadeTube (System Tray, scorciatoie multimediali globali, Mini-Player sempre in primo piano in 3 modalità).
 **Scelta:**
