@@ -596,15 +596,32 @@ def _queue_missing(eid, user):
     if not row:
         return 0
     resolved, _ = _resolve_ext_items(json.loads(row["items"] or "[]"))
+    folder = (row["name"] or "Spotify")[:60]
     queued = 0
+    bulk_tracks = []
     for t in resolved:
         if t.get("navId"):
             continue
         vid = (t.get("ytm") or {}).get("vid")
-        url = f"https://music.youtube.com/watch?v={vid}" if vid else f"ytsearch1:{t.get('artist', '')} {t.get('title', '')}"
-        meta = {k: str(t[k])[:200] for k in ("title", "artist", "album") if t.get(k)}
-        A.nuovo_download(dict(url=url, mode="audio", format="m4a", quality="best", folder=row["name"][:60] or "Spotify", meta=meta), user)
-        queued += 1
+        if vid:
+            meta = {k: str(t[k])[:200] for k in ("title", "artist", "album") if t.get(k)}
+            A.nuovo_download(dict(url=f"https://music.youtube.com/watch?v={vid}", mode="audio", format="m4a", quality="best", folder=folder, meta=meta), user)
+            queued += 1
+        else:
+            artists = [a.strip() for a in str(t.get("artist") or "").split(",") if a.strip()]
+            ct = A.clean_track({
+                "title": t.get("title") or "",
+                "artists": artists,
+                "album": t.get("album") or "",
+                "duration": t.get("duration") or None,
+                "cover": t.get("coverUrl") or "",
+                "spotify": t.get("uri") or "",
+            })
+            if ct:
+                bulk_tracks.append(ct)
+    if bulk_tracks:
+        res = A.accoda(bulk_tracks, "m4a", folder, row["name"][:120] or "Spotify", user)
+        queued += int((res or {}).get("queued") or len(bulk_tracks))
     return queued
 
 
