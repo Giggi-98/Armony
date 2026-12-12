@@ -218,11 +218,12 @@ h3{font-size:.95rem;font-weight:700;line-height:1.25;margin:0 0 var(--s2)}
   .tb-search .grow{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .tb-search kbd{font:500 10px/1 var(--mono);padding:2px 6px;border-radius:4px;background:var(--surface2);color:var(--muted);border:1px solid var(--hairline)}
   .tb-right{display:flex;align-items:center;gap:6px;margin-left:var(--s2)}
-  .topbar #hBell,.topbar #themeBtn,.topbar #hProf,.topbar #wrNow{
+  .topbar #tbDlQ,.topbar #hBell,.topbar #themeBtn,.topbar #hProf,.topbar #wrNow{
     position:relative!important;top:auto!important;right:auto!important;box-shadow:none;
     width:30px;height:30px;flex:none;
   }
-  .topbar #hBell,.topbar #themeBtn{background:var(--surface);border:1px solid var(--hairline)}
+  .topbar #tbDlQ,.topbar #hBell,.topbar #themeBtn{background:var(--surface);border:1px solid var(--hairline)}
+  .topbar #tbDlQ svg{width:15px;height:15px}
   .topbar #hProf{border-width:1.5px}.topbar #hProf .pav{--sz:28px}
   .topbar #wrNow{width:30px;height:30px;padding:0}
   /* Finestra App Desktop senza barra blu nativa Windows: fascia alta draggabile + spazio pulito per _ □ X */
@@ -786,3 +787,30 @@ h3{font-size:.95rem;font-weight:700;line-height:1.25;margin:0 0 var(--s2)}
 .fed-mark svg{width:14px;height:14px}
 .fed-tag{display:inline-flex;align-items:center;gap:4px;vertical-align:middle}
 .fed-tag svg{width:12px;height:12px}
+
+/* Popup aggiornamento App Desktop colorato col tema attivo */
+.dk-upd-pop{position:fixed;right:20px;bottom:calc(var(--player-h,88px) + 18px);z-index:60;width:min(380px,calc(100vw - 32px));padding:16px 18px;border-radius:var(--r-xl);background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 22%,var(--surface)),var(--surface) 62%);border:1.5px solid color-mix(in srgb,var(--accent) 62%,var(--hairline));box-shadow:0 18px 46px -14px rgb(0 0 0 / .65),0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent);color:var(--ink);display:flex;flex-direction:column;gap:10px}
+.dk-upd-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.dk-upd-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;background:var(--accent);color:var(--on-accent);font:700 10.5px/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.dk-upd-pop h4{margin:4px 0 0;font:700 15px/1.25 var(--body);color:var(--ink)}
+.dk-upd-notes{margin:0;font-size:12.5px;line-height:1.45;color:var(--muted);max-height:92px;overflow-y:auto;white-space:pre-line}
+.dk-upd-bar{height:7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 18%,var(--surface2));overflow:hidden}
+.dk-upd-bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .18s ease}
+.dk-upd-meta{display:flex;align-items:center;gap:6px;font:600 12px/1.3 var(--mono);color:var(--accent-text)}
+.dk-upd-meta svg{width:15px;height:15px;flex:none}
+.dk-upd-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+
+/* Conteggio stream nelle liste brani */
+.song .pcnt{font:600 11px/1 var(--mono);color:var(--muted);opacity:.85;white-space:nowrap}
+
+/* Popup coda download nella topbar */
+dialog.dlqpop{width:min(400px,calc(100vw - 24px));height:auto;max-height:min(70vh,500px)}
+dialog.dlqpop .np-head{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--hairline)}
+dialog.dlqpop .np-list{padding:8px}
+.dlq-item{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border-bottom:1px solid var(--hairline)}
+.dlq-item:last-child{border-bottom:0}
+.dlq-row{display:flex;align-items:center;gap:8px}
+.dlq-row b{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dlq-row small{font:600 11px/1 var(--mono);color:var(--muted);flex:none}
+.dlq-bar{height:5px;border-radius:999px;background:var(--surface2);overflow:hidden}
+.dlq-bar i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .25s ease}

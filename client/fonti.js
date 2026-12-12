@@ -162,6 +162,17 @@ const Fonti = (() => {
       $('#ymPlayAll')?.addEventListener('click', () => playList(trs, 0));
       $('#ymTrList').querySelectorAll('[data-yp]').forEach(b => b.onclick = () => playList(trs, +b.dataset.yp));
       $('#ymTrList').querySelectorAll('[data-ys]').forEach(b => b.onclick = () => saveToLib(trs[+b.dataset.ys], b));
+      $('#ymTrList').addEventListener('contextmenu', e => {
+        const row = e.target.closest('.catrow'); if (!row) return;
+        const idx = +row.querySelector('[data-yp]')?.dataset.yp;
+        const t = trs[idx]; if (!t) return;
+        e.preventDefault();
+        ctxMenu([e.clientX, e.clientY], [
+          ['play', 'Riproduci subito', () => playList(trs, idx)],
+          access().download && !t.inLib ? ['down', 'Salva nella libreria del server', () => saveToLib(t)] : null,
+          ['repeat', 'Versione sbagliata? (cambia video)', () => matchDialog(t)],
+        ].filter(Boolean), `<b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small>`);
+      });
       $('#ymFollow')?.addEventListener('click', async e => {
         e.currentTarget.disabled = true;
         try {
@@ -279,6 +290,17 @@ const Fonti = (() => {
       $('#exPlay')?.addEventListener('click', () => playList(trs, 0));
       $('#exList').querySelectorAll('[data-ep]').forEach(b => b.onclick = () => playList(trs, +b.dataset.ep));
       $('#exList').querySelectorAll('[data-em]').forEach(b => b.onclick = () => matchDialog(trs[+b.dataset.em]));
+      $('#exList').addEventListener('contextmenu', e => {
+        const row = e.target.closest('.catrow'); if (!row) return;
+        const idx = +row.querySelector('[data-ep]')?.dataset.ep;
+        const t = trs[idx]; if (!t) return;
+        e.preventDefault();
+        ctxMenu([e.clientX, e.clientY], [
+          ['play', 'Riproduci subito', () => playList(trs, idx)],
+          access().download && !t.navId ? ['down', 'Scarica sul server', () => saveToLib(t)] : null,
+          !t.navId ? ['repeat', 'Versione sbagliata? (cambia video)', () => matchDialog(t)] : null,
+        ].filter(Boolean), `<b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small>`);
+      });
       $('#exSync')?.addEventListener('click', async e => {
         e.currentTarget.disabled = true;
         try { await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}/sync`, { method: 'POST' }); toast('Playlist sincronizzata.'); vFonti(eid); }

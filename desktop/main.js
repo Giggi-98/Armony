@@ -1,6 +1,8 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
+const { spawn } = require('node:child_process');
 const {
   app,
   BrowserWindow,
@@ -573,6 +575,8 @@ function registerIpc() {
   ipcMain.handle('bridge:logout', async (_ev, { svc }) => Bridge.logoutService(svc));
 
   ipcMain.handle('desktop:update:check', async () => checkDesktopUpdate(true));
+  ipcMain.handle('desktop:update:download', async () => downloadDesktopUpdate());
+  ipcMain.handle('desktop:update:install', async () => installDesktopUpdate());
   ipcMain.handle('desktop:openExternal', async (_ev, rawUrl) => {
     const u = String(rawUrl || '');
     if (!/^https:\/\/github\.com\/Giggi-98\/Armony\//i.test(u)) return { ok: false };
@@ -583,6 +587,14 @@ function registerIpc() {
 
 let updateTimer = null;
 let latestUpdate = null;
+let downloadedUpdatePath = '';
+let downloadingUpdate = false;
+
+function emitUpdateProgress(payload) {
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('desktop:update:progress', payload);
+  }
+}
 
 function compareSemver(a, b) {
   const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -605,10 +617,12 @@ async function checkDesktopUpdate(force = false) {
     const tag = String(rel.tag_name || '').trim();
     const latest = tag.replace(/^v/i, '');
     const assets = Array.isArray(rel.assets) ? rel.assets : [];
-    const pick = re => (assets.find(a => re.test(String(a.name || ''))) || {}).browser_download_url || '';
-    const dlUrl = process.platform === 'win32'
-      ? (pick(/armony-desktop-v.*-setup\.exe$/i) || pick(/armony-desktop\.exe$/i) || rel.html_url || '')
-      : (pick(/armony-desktop-v.*\.AppImage$/i) || pick(/armony-desktop\.AppImage$/i) || rel.html_url || '');
+    const pickAsset = re => assets.find(a => re.test(String(a.name || ''))) || null;
+    const asset = process.platform === 'win32'
+      ? (pickAsset(/armony-desktop-v.*-setup\.exe$/i) || pickAsset(/armony-desktop\.exe$/i))
+      : (pickAsset(/armony-desktop-v.*\.AppImage$/i) || pickAsset(/armony-desktop\.AppImage$/i));
+    const dlUrl = (asset && asset.browser_download_url) || rel.html_url || '';
+    const fileName = (asset && asset.name) || (process.platform === 'win32' ? `armony-desktop-v${latest}-setup.exe` : `armony-desktop-v${latest}.AppImage`);
     const available = Boolean(latest && compareSemver(latest, cur) > 0 && dlUrl);
     latestUpdate = {
       current: cur,
@@ -616,7 +630,10 @@ async function checkDesktopUpdate(force = false) {
       tag,
       available,
       downloadUrl: dlUrl,
+      fileName,
+      notes: String(rel.body || '').trim().slice(0, 800),
       releaseUrl: rel.html_url || 'https://github.com/Giggi-98/Armony/releases/latest',
+      ready: Boolean(downloadedUpdatePath && fs.existsSync(downloadedUpdatePath) && latestUpdate?.latest === latest),
       checkedAt: Date.now(),
     };
     if (available && mainWin && !mainWin.isDestroyed()) {
@@ -626,6 +643,92 @@ async function checkDesktopUpdate(force = false) {
   } catch {
     return { current: cur, available: false };
   }
+}
+
+async function downloadDesktopUpdate() {
+  if (downloadingUpdate) return { ok: false, error: 'Download già in corso.' };
+  const info = (latestUpdate && latestUpdate.available) ? latestUpdate : await checkDesktopUpdate(true);
+  if (!info || !info.available || !info.downloadUrl) {
+    throw new Error('Nessun aggiornamento disponibile da scaricare.');
+  }
+  if (!/^https:\/\/(github\.com\/Giggi-98\/Armony\/|objects\.githubusercontent\.com\/|release-assets\.githubusercontent\.com\/)/i.test(info.downloadUrl)) {
+    throw new Error('URL di aggiornamento non valido.');
+  }
+  downloadingUpdate = true;
+  const safeName = String(info.fileName || 'armony-desktop-update.exe').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const target = path.join(app.getPath('temp'), safeName);
+  const tmp = target + '.part';
+  try {
+    emitUpdateProgress({ state: 'downloading', pct: 0, downloaded: 0, total: 0 });
+    const res = await fetch(info.downloadUrl, {
+      redirect: 'follow',
+      headers: { 'User-Agent': `Armony-Desktop/${info.current}` },
+    });
+    if (!res.ok || !res.body) throw new Error(`Download fallito (HTTP ${res.status})`);
+    const total = Number(res.headers.get('content-length') || 0);
+    const ws = fs.createWriteStream(tmp);
+    const reader = res.body.getReader();
+    let downloaded = 0;
+    let lastEmit = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        ws.write(Buffer.from(value));
+        downloaded += value.byteLength;
+        const now = Date.now();
+        if (now - lastEmit > 120) {
+          lastEmit = now;
+          const pct = total > 0 ? Math.min(99, Math.round((downloaded / total) * 100)) : 0;
+          emitUpdateProgress({ state: 'downloading', pct, downloaded, total });
+        }
+      }
+    }
+    await new Promise((resolve, reject) => {
+      ws.on('finish', resolve);
+      ws.on('error', reject);
+      ws.end();
+    });
+    fs.renameSync(tmp, target);
+    if (process.platform !== 'win32') {
+      try { fs.chmodSync(target, 0o755); } catch {}
+    }
+    downloadedUpdatePath = target;
+    if (latestUpdate) latestUpdate.ready = true;
+    emitUpdateProgress({ state: 'ready', pct: 100, downloaded, total: total || downloaded, filePath: target });
+    return { ok: true, filePath: target, size: downloaded };
+  } catch (err) {
+    try { fs.unlinkSync(tmp); } catch {}
+    emitUpdateProgress({ state: 'error', error: err.message || 'Errore download' });
+    throw err;
+  } finally {
+    downloadingUpdate = false;
+  }
+}
+
+async function installDesktopUpdate() {
+  if (!downloadedUpdatePath || !fs.existsSync(downloadedUpdatePath)) {
+    throw new Error('File di aggiornamento non trovato: riscarica prima l\'aggiornamento.');
+  }
+  const fp = downloadedUpdatePath;
+  isQuitting = true;
+  if (process.platform === 'win32') {
+    try {
+      const child = spawn(fp, [], { detached: true, stdio: 'ignore' });
+      child.unref();
+    } catch {
+      await shell.openPath(fp);
+    }
+  } else {
+    try {
+      const child = spawn(fp, [], { detached: true, stdio: 'ignore' });
+      child.unref();
+    } catch {
+      await shell.openPath(fp);
+    }
+  }
+  setTimeout(() => app.quit(), 350);
+  return { ok: true };
 }
 
 function setupUpdateChecker() {

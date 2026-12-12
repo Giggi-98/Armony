@@ -348,7 +348,7 @@ const norm = (x, sid = S.active) => ({
   artistId: x.artistId, album: x.album === '[Unknown Album]' ? '' : x.album || '', albumId: x.albumId, duration: x.duration || 0, track: x.track,
   // gli ospiti (feat.): Navidrome li elenca in artists, ognuno con la sua pagina
   artists: x.artists?.length > 1 ? x.artists.filter(a => a.id).map(a => ({ id: a.id, name: a.name })) : undefined,
-  coverArt: x.coverArt, starred: !!x.starred, starredAt: x.starred || undefined, suffix: x.suffix, bitRate: x.bitRate, genre: x.genre, year: x.year, created: x.created,
+  coverArt: x.coverArt, starred: !!x.starred, starredAt: x.starred || undefined, suffix: x.suffix, bitRate: x.bitRate, genre: x.genre, year: x.year, created: x.created, playCount: Number(x.playCount || 0),
   rg: x.replayGain ? { trackGain: x.replayGain.trackGain, albumGain: x.replayGain.albumGain, trackPeak: x.replayGain.trackPeak, albumPeak: x.replayGain.albumPeak } : null,
   serverId: sid
 });
@@ -574,6 +574,7 @@ function navToggle(g, open) {
   open = open === undefined ? !cur : !!open;
   store.set('navMore', open);
   paintNav();
+  if (typeof DlQueuePop !== 'undefined') DlQueuePop.paintBtn();
   markNav(Scene.r || 'home');
 }
 const view = $('#view');
@@ -681,7 +682,7 @@ const _songRow = (t, i, opts, cur, art, alb) => {
     <div class="song ${art ? '' : 'noart'} ${cur && key(cur) === key(t) ? 'now' : ''}" data-act="${opts.queue ? 'qplay' : 'play'}" data-i="${i}" data-tid="${esc(t.id)}">
       <span class="n">${String(n).padStart(2, '0')}</span>
       <span class="thumb">${art ? imgTag(t.coverArt, 84, t.serverId) : ''}</span>
-      <span class="t"><b>${Offline.has(t) ? '<span class="badge-off" title="Disponibile offline"></span>' : ''}${esc(t.title)}${fedMark(t)}</b><small>${esc(t.artist)}</small></span>
+      <span class="t"><b>${Offline.has(t) ? '<span class="badge-off" title="Disponibile offline"></span>' : ''}${esc(t.title)}${fedMark(t)}</b><small>${esc(t.artist)}${t.playCount > 0 ? `<span class="pcnt" title="${t.playCount} riproduzioni"> · ${t.playCount.toLocaleString('it-IT')} stream</span>` : ''}</small></span>
       ${alb ? `<span class="al">${t.album ? `<span${t.albumId ? ` data-act="album" data-id="${esc(t.albumId)}"` : ''}>${esc(t.album)}</span>` : ''}</span>` : ''}
       <span class="d">${fmt(t.duration)}</span>
       <span class="acts">
@@ -1931,7 +1932,7 @@ async function playCounts(box, n) {
   lst.querySelectorAll('.song[data-i]').forEach(el => {
     const t = tracks[+el.dataset.i], c = t && m[t.id], sm = el.querySelector('.t small'); if (!sm) return;
     sm.querySelector('.pcnt')?.remove();
-    if (c) sm.insertAdjacentHTML('beforeend', `<span class="pcnt"> · ${c.toLocaleString('it-IT')} ${c === 1 ? 'ascolto' : 'ascolti'}</span>`);
+    if (c) sm.insertAdjacentHTML('beforeend', `<span class="pcnt" title="${c} riproduzioni sul server"> · ${c.toLocaleString('it-IT')} stream</span>`);
   });
 }
 // playlist importata (server/importa.py): quanti brani del file sono in libreria, in download, non trovati
@@ -4832,23 +4833,39 @@ document.addEventListener('contextmenu', e => {
     e.preventDefault(); navigator.vibrate?.(10); return songMenu(t, touch ? { pl, q, row: song } : { at, pl, q, row: song });
   }
   if (e.target.closest('#player .np, #player .meta, #disc') && currentTrack()) { e.preventDefault(); return songMenu(currentTrack(), touch ? {} : { at }); }
-  const alb = e.target.closest('.card:not(.ghost), .qk, .hbest');
-  const aid = alb?.querySelector('[data-act="playalbum"],[data-act="playalb"]')?.dataset.id || (alb?.dataset.act === 'album' ? alb.dataset.id : null);
+  const alb = e.target.closest('.card:not(.ghost), .qk, .hbest, .lcard[href^="#/album/"], .hquick-item[href^="#/album/"]');
+  const albHrefId = alb?.getAttribute?.('href')?.match(/^#\/album\/([^/?#]+)/)?.[1];
+  const aid = alb?.querySelector('[data-act="playalbum"],[data-act="playalb"]')?.dataset.id || (alb?.dataset.act === 'album' ? alb.dataset.id : (albHrefId ? decodeURIComponent(albHrefId) : null));
   if (aid) {
     const sid = alb.querySelector('[data-sid]')?.dataset.sid || S.active, name = alb.querySelector('b')?.textContent || 'Album';
     return menu(groupItems(() => albumTracks(aid, sid), [['album', 'Apri l\'album', go('#/album/' + encodeURIComponent(aid))]],
       [srv(sid)?.local || !can('condividi') ? null : ['share', 'Condividi un link', () => shareItem(aid, name, sid)]].filter(Boolean)), `<b>${esc(name)}</b><small>Album</small>`);
   }
-  const art = e.target.closest('[data-act="artist"][data-id]');
+  const art = e.target.closest('[data-act="artist"][data-id], .lcard[href^="#/artista/"], .hquick-item[href^="#/artista/"]');
   if (art) {
-    const id = art.dataset.id, name = art.querySelector('b')?.textContent || 'Artista';
-    return menu(groupItems(() => artistTracks(id), [['artist', 'Apri l\'artista', go('#/artista/' + encodeURIComponent(id))]],
+    const artHrefId = art.getAttribute?.('href')?.match(/^#\/artista\/([^/?#]+)/)?.[1];
+    const id = art.dataset.id || (artHrefId ? decodeURIComponent(artHrefId) : '');
+    const name = art.querySelector('b')?.textContent || 'Artista';
+    if (id) return menu(groupItems(() => artistTracks(id), [['artist', 'Apri l\'artista', go('#/artista/' + encodeURIComponent(id))]],
       [['radio', 'Radio dell\'artista', async () => { try { setQueue((await artistRadio(id)).map(x => norm(x)), 0, true); } catch (er) { toast(er.message); } }]]), `<b>${esc(name)}</b><small>Artista</small>`);
   }
-  const pl = e.target.closest('[data-act="openpl"][data-id], #sidePl a[data-pl]');
+  const extPl = e.target.closest('.lcard[href^="#/fonti/"], #sidePl a[href^="#/fonti/"], .hquick-item[href^="#/fonti/"]');
+  if (extPl) {
+    const eid = decodeURIComponent((extPl.getAttribute('href') || '').replace(/^#\/fonti\//, ''));
+    const name = extPl.querySelector('b')?.textContent || 'Playlist sincronizzata';
+    if (eid) return menu([
+      ['list', 'Apri playlist', go('#/fonti/' + encodeURIComponent(eid))],
+      ['repeat', 'Sincronizza ora', async () => { try { await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}/sync`, { method: 'POST' }); toast('Playlist sincronizzata.'); emit('playlists'); } catch (er) { toast(er.message); } }],
+      access().download ? ['down', 'Scarica mancanti sul server', async () => { try { const r = await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}/scarica`, { method: 'POST' }); toast(`${r.queued} brani messi in coda download.`); DlQueuePop.poll(true); } catch (er) { toast(er.message); } }] : null,
+      ['trash', 'Rimuovi dalle fonti', async () => { if (!confirm(`Rimuovere «${name}» dalle fonti sincronizzate?`)) return; try { await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}`, { method: 'DELETE' }); toast('Playlist rimossa.'); emit('playlists'); route(); } catch (er) { toast(er.message); } }, 'danger'],
+    ].filter(Boolean), `<b>${esc(name)}</b><small>Playlist sincronizzata</small>`);
+  }
+  const pl = e.target.closest('[data-act="openpl"][data-id], #sidePl a[data-pl], .lcard[href^="#/playlist/"], .hquick-item[href^="#/playlist/"]');
   if (pl) {
-    const id = pl.dataset.id || pl.dataset.pl, name = pl.querySelector('b')?.textContent || 'Playlist';
-    return menu(groupItems(() => plTracks(id), [['list', 'Apri la playlist', go('#/playlist/' + encodeURIComponent(id))]],
+    const plHrefId = pl.getAttribute?.('href')?.match(/^#\/playlist\/([^/?#]+)/)?.[1];
+    const id = pl.dataset.id || pl.dataset.pl || (plHrefId ? decodeURIComponent(plHrefId) : '');
+    const name = pl.querySelector('b')?.textContent || 'Playlist';
+    if (id) return menu(groupItems(() => plTracks(id), [['list', 'Apri la playlist', go('#/playlist/' + encodeURIComponent(id))]],
       [['down', 'Esporta (M3U, JSON, CSV)', async () => { try { exportTracks(name, await plTracks(id)); } catch (er) { toast(er.message); } }],
        srv()?.local || !can('condividi') ? null : ['share', 'Condividi un link', () => shareItem(id, name)],
        srv()?.local || !Amici.on() ? null : ['friends', 'Collaboratori', () => Amici.collabSheet(id)],
@@ -5303,9 +5320,22 @@ const APK_REPO = window.ARMONY_APP?.repo || 'Giggi-98/Armony';
 const apkUrl = () => `https://github.com/${APK_REPO}/releases/latest/download/armony.apk`;
 async function renderDesktopWindow(box) {
   if (!box || !window.ARMONY_DESKTOP) return;
-  const dk = await window.ARMONY_DESKTOP.info().catch(() => null);
-  const pr = await window.ARMONY_DESKTOP.getPrefs().catch(() => ({}));
+  const [dk, pr, upd] = await Promise.all([
+    window.ARMONY_DESKTOP.info().catch(() => null),
+    window.ARMONY_DESKTOP.getPrefs().catch(() => ({})),
+    window.ARMONY_DESKTOP.checkUpdate?.().catch(() => null) || Promise.resolve(null),
+  ]);
   if (!box.isConnected || !dk) return;
+  const updHtml = `<div class="st-row" style="padding:12px 0;margin-top:4px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div style="min-width:0">
+        <b style="display:block">Aggiornamenti App Desktop</b>
+        <small id="dkUpdMsg" style="color:var(--muted)">${upd?.available ? `Nuova release <b>v${esc(upd.latest)}</b> disponibile (installata v${esc(dk.version || '')}).` : `Installata v${esc(dk.version || '')} · già aggiornata all'ultima release.`}</small>
+      </div>
+      <div class="row">
+        <button type="button" class="btn sm" id="dkUpdChk">${ic('repeat')} Controlla</button>
+        ${upd?.available ? `<button type="button" class="btn sm primary" id="dkUpdOpen">${ic('down')} ${upd.ready ? 'Chiudi e reinstalla' : `Aggiorna a v${esc(upd.latest)}`}</button>` : ''}
+      </div>
+    </div>`;
   box.innerHTML = `<div class="panel stack">
     <div class="row between">
       <div><span class="mono-label">App Desktop Armony</span><h3 style="margin:2px 0 0">Finestra, vassoio e Mini-Player <span class="tag ok">v${esc(dk.version || '')}</span></h3></div>
@@ -5315,12 +5345,28 @@ async function renderDesktopWindow(box) {
       <button type="button" class="btn primary" id="dkMiniBtn">${ic('pip')} Apri Mini-Player (Ctrl+Alt+M)</button>
       <button type="button" class="btn" id="dkSrvBtn">Cambia server Armony</button>
     </div>
+    ${updHtml}
     <label class="check"><input type="checkbox" id="dkTrayChk" ${pr.closeToTray !== false ? 'checked' : ''}><span>Chiudi nel vassoio di sistema<small>Chiudendo la finestra, Armony continua a suonare in background nel vassoio.</small></span></label>
     <label class="check"><input type="checkbox" id="dkMinChk" ${pr.startMinimized ? 'checked' : ''}><span>Avvia minimizzata nel vassoio<small>All'apertura parte nascosta nel vassoio senza mostrare la finestra principale.</small></span></label>
     <label class="check"><input type="checkbox" id="dkSyncChk" ${pr.autoSyncSpotify !== false ? 'checked' : ''}><span>Risincronizza Spotify automaticamente ogni 6 ore<small>Aggiorna in background le tue playlist Spotify verso il server per tutti i tuoi dispositivi.</small></span></label>
   </div>`;
   $('#dkMiniBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP.toggleMini());
   $('#dkSrvBtn')?.addEventListener('click', () => window.ARMONY_DESKTOP.openServerPicker());
+  $('#dkUpdChk')?.addEventListener('click', async e => {
+    e.currentTarget.disabled = true;
+    const msg = $('#dkUpdMsg');
+    if (msg) msg.textContent = 'Controllo nuove release su GitHub…';
+    const res = await window.ARMONY_DESKTOP.checkUpdate?.().catch(() => null);
+    e.currentTarget.disabled = false;
+    if (res?.available) {
+      DeskUpdate.onInfo(res, true);
+      renderDesktopWindow(box);
+    } else if (msg) {
+      msg.textContent = `Installata v${dk.version || ''} · nessuna nuova release trovata.`;
+      toast('App Desktop già aggiornata.');
+    }
+  });
+  $('#dkUpdOpen')?.addEventListener('click', () => upd && DeskUpdate.show(upd, true));
   $('#dkTrayChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ closeToTray: e.target.checked }));
   $('#dkMinChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ startMinimized: e.target.checked }));
   $('#dkSyncChk')?.addEventListener('change', e => window.ARMONY_DESKTOP.setPrefs({ autoSyncSpotify: e.target.checked }));
@@ -7767,25 +7813,190 @@ async function sidePlaylists() {
   });
   if (typeof Palette !== 'undefined' && Palette.wireSidebarDrops) Palette.wireSidebarDrops(box);
 }
+const DeskUpdate = {
+  info: null,
+  state: 'idle', // idle | downloading | ready | error
+  pct: 0,
+  downloaded: 0,
+  total: 0,
+  err: '',
+  dismissed: '',
+  el: null,
+  onInfo(info, force = false) {
+    if (!info?.available) return;
+    this.info = info;
+    if (info.ready) this.state = 'ready';
+    const right = $('.tb-right');
+    if (right && !$('#tbDeskUpd')) {
+      const btn = document.createElement('button');
+      btn.id = 'tbDeskUpd'; btn.type = 'button'; btn.className = 'tb-upd';
+      btn.innerHTML = `${ic('down')}<span>Aggiorna App v${esc(info.latest)}</span>`;
+      btn.title = `Nuova versione Armony Desktop v${info.latest} disponibile`;
+      btn.onclick = () => this.show(this.info, true);
+      right.prepend(btn);
+    }
+    if (force || this.dismissed !== info.latest) this.show(info, force);
+  },
+  onProgress(p) {
+    if (!p) return;
+    this.state = p.state || this.state;
+    if (typeof p.pct === 'number') this.pct = p.pct;
+    if (typeof p.downloaded === 'number') this.downloaded = p.downloaded;
+    if (typeof p.total === 'number') this.total = p.total;
+    if (p.error) this.err = p.error;
+    if (this.el) this.paint();
+  },
+  show(info, force = false) {
+    if (!info?.available) return;
+    this.info = info;
+    if (info.ready && this.state === 'idle') this.state = 'ready';
+    if (!force && this.dismissed === info.latest) return;
+    if (!this.el) {
+      this.el = document.createElement('div');
+      this.el.className = 'dk-upd-pop';
+      this.el.setAttribute('role', 'dialog');
+      this.el.setAttribute('aria-label', 'Aggiornamento Armony Desktop');
+      document.body.appendChild(this.el);
+    }
+    this.paint();
+  },
+  close() {
+    if (this.info?.latest) this.dismissed = this.info.latest;
+    this.el?.remove();
+    this.el = null;
+  },
+  paint() {
+    if (!this.el || !this.info) return;
+    const i = this.info;
+    const fmtM = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.round(b / 1024) + ' KB';
+    const body = this.state === 'downloading'
+      ? `<div class="dk-upd-meta">Download in corso… ${this.pct}%${this.total ? ` · ${fmtM(this.downloaded)} / ${fmtM(this.total)}` : ''}</div>
+         <div class="dk-upd-bar"><i style="width:${this.pct}%"></i></div>`
+      : this.state === 'ready'
+        ? `<div class="dk-upd-meta">${ic('check')} Download completato · pronto per la reinstallazione</div>
+           <div class="dk-upd-acts">
+             <button type="button" class="btn sm primary" id="dkPopInst">${ic('repeat')} Chiudi e reinstalla ora</button>
+             <button type="button" class="btn sm" id="dkPopLater">Più tardi</button>
+           </div>`
+        : this.state === 'error'
+          ? `<div class="dk-upd-meta" style="color:var(--danger)">${esc(this.err || 'Errore durante il download')}</div>
+             <div class="dk-upd-acts">
+               <button type="button" class="btn sm primary" id="dkPopDl">${ic('down')} Riprova download</button>
+               <button type="button" class="btn sm" id="dkPopExt">Apri su GitHub</button>
+             </div>`
+          : `${i.notes ? `<p class="dk-upd-notes">${esc(i.notes)}</p>` : ''}
+             <div class="dk-upd-acts">
+               <button type="button" class="btn sm primary" id="dkPopDl">${ic('down')} Scarica v${esc(i.latest)}</button>
+               <button type="button" class="btn sm" id="dkPopLater">Più tardi</button>
+             </div>`;
+    this.el.innerHTML = `<div class="dk-upd-head">
+        <div>
+          <span class="dk-upd-badge">Nuova release Desktop</span>
+          <h4>Armony Desktop v${esc(i.latest)} <small style="color:var(--muted);font-weight:500">(hai v${esc(i.current)})</small></h4>
+        </div>
+        <button type="button" class="icon-btn" id="dkPopX" aria-label="Chiudi">${ic('close')}</button>
+      </div>${body}`;
+    this.el.querySelector('#dkPopX')?.addEventListener('click', () => this.close());
+    this.el.querySelector('#dkPopLater')?.addEventListener('click', () => this.close());
+    this.el.querySelector('#dkPopExt')?.addEventListener('click', () => window.ARMONY_DESKTOP?.openExternal?.(i.releaseUrl || i.downloadUrl));
+    this.el.querySelector('#dkPopDl')?.addEventListener('click', async () => {
+      this.state = 'downloading'; this.pct = 0; this.err = ''; this.paint();
+      try { await window.ARMONY_DESKTOP.downloadUpdate(); }
+      catch (e) { this.state = 'error'; this.err = e?.message || 'Errore download'; this.paint(); }
+    });
+    this.el.querySelector('#dkPopInst')?.addEventListener('click', async e => {
+      e.currentTarget.disabled = true;
+      e.currentTarget.textContent = 'Chiusura e avvio installer…';
+      try { await window.ARMONY_DESKTOP.installUpdate(); }
+      catch (err) { this.state = 'error'; this.err = err?.message || 'Errore avvio installer'; this.paint(); }
+    });
+  }
+};
+const DlQueuePop = {
+  jobs: [],
+  timer: null,
+  init() {
+    const b = $('#tbDlQ'); if (!b) return;
+    b.onclick = () => this.toggle();
+    this.paintBtn();
+    this.poll();
+  },
+  paintBtn() {
+    const b = $('#tbDlQ'); if (!b) return;
+    const ok = !!(dlSrv()?.session && access().download);
+    b.hidden = !ok;
+    if (!ok) return;
+    const active = this.jobs.filter(j => j.state === 'queued' || j.state === 'running' || j.state === 'downloading').length;
+    b.innerHTML = ic('down') + (active ? `<i class="nbadge">${active > 9 ? '9+' : active}</i>` : '');
+    b.title = active ? `Coda download (${active} in corso)` : 'Coda download';
+  },
+  async poll(immediate = false) {
+    clearTimeout(this.timer);
+    const ok = !!(dlSrv()?.session && access().download);
+    if (ok) {
+      try {
+        const res = await dlApi('/api/jobs');
+        this.jobs = Array.isArray(res) ? res : (res?.jobs || []);
+      } catch {}
+    } else {
+      this.jobs = [];
+    }
+    this.paintBtn();
+    const d = $('#dlg');
+    const isOpen = d?.open && d.classList.contains('dlqpop');
+    if (isOpen) this.render(d);
+    const active = this.jobs.some(j => j.state === 'queued' || j.state === 'running' || j.state === 'downloading');
+    this.timer = setTimeout(() => this.poll(), (active || isOpen) ? 2000 : 12000);
+    if (immediate && !isOpen) this.paintBtn();
+  },
+  toggle() {
+    const d = $('#dlg');
+    if (d.open && d.classList.contains('dlqpop')) return d.close();
+    d.className = 'notifpop dlqpop';
+    d.setAttribute('aria-label', 'Coda download');
+    const r = $('#tbDlQ')?.getBoundingClientRect();
+    if (r && matchMedia('(min-width:861px)').matches) {
+      d.style.top = (r.bottom + 8) + 'px';
+      d.style.right = Math.max(16, innerWidth - r.right) + 'px';
+      d.style.left = 'auto';
+    }
+    this.render(d);
+    closeOutside(d);
+    d.showModal();
+    this.poll();
+  },
+  render(d) {
+    const active = this.jobs.filter(j => j.state === 'queued' || j.state === 'running' || j.state === 'downloading');
+    const done = this.jobs.filter(j => j.state === 'done' || j.state === 'error');
+    const row = j => {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(j.progress || (j.state === 'done' ? 100 : 0)))));
+      const st = j.state === 'running' || j.state === 'downloading' ? `${pct}%` : j.state === 'queued' ? 'in coda' : j.state === 'done' ? 'fatto' : 'errore';
+      const tit = j.title || j.meta?.title || j.url || 'Download';
+      return `<div class="dlq-item">
+        <div class="dlq-row"><b>${esc(tit)}</b><small>${esc(st)}</small></div>
+        ${j.state === 'running' || j.state === 'downloading' ? `<div class="dlq-bar"><i style="width:${pct}%"></i></div>` : ''}
+        ${j.error ? `<small style="color:var(--danger);font-size:11.5px">${esc(j.error)}</small>` : ''}
+      </div>`;
+    };
+    d.innerHTML = `<div class="np-head"><b class="grow">Coda download (${active.length} attivi)</b>
+        ${done.length ? `<button type="button" class="btn sm" id="dlqClr">Pulisci</button>` : ''}
+        <a class="btn sm" href="#/scarica" id="dlqAll">Apri Scarica</a></div>
+      <div class="np-list" style="overflow-y:auto;flex:1">${this.jobs.length ? [...active, ...done.slice(0, 20)].map(row).join('') : '<div class="empty nempty"><h3>Nessun download in coda</h3><p>I brani che scarichi sul server compaiono qui con il progresso in tempo reale.</p></div>'}</div>`;
+    d.querySelector('#dlqAll')?.addEventListener('click', () => d.close());
+    d.querySelector('#dlqClr')?.addEventListener('click', async () => {
+      try { await dlApi('/api/jobs', { method: 'DELETE' }); this.poll(); } catch (e) { toast(e.message); }
+    });
+  }
+};
 async function boot() {
   if (window.ARMONY_DESKTOP?.platform) {
     document.documentElement.dataset.desktop = window.ARMONY_DESKTOP.platform;
-    const showDeskUpd = info => {
-      if (!info?.available || !info.downloadUrl) return;
-      const right = $('.tb-right');
-      if (right && !$('#tbDeskUpd')) {
-        const btn = document.createElement('button');
-        btn.id = 'tbDeskUpd'; btn.type = 'button'; btn.className = 'tb-upd';
-        btn.innerHTML = `${ic('down')}<span>Aggiorna App v${esc(info.latest)}</span>`;
-        btn.title = `Nuova versione Armony Desktop v${info.latest} disponibile (attuale v${info.current})`;
-        btn.onclick = () => window.ARMONY_DESKTOP.openExternal?.(info.downloadUrl);
-        right.prepend(btn);
-      }
-    };
-    window.ARMONY_DESKTOP.onUpdate?.(showDeskUpd);
-    window.ARMONY_DESKTOP.checkUpdate?.().then(showDeskUpd).catch(() => {});
+    window.ARMONY_DESKTOP.onUpdate?.(info => DeskUpdate.onInfo(info));
+    window.ARMONY_DESKTOP.onUpdateProgress?.(p => DeskUpdate.onProgress(p));
+    window.ARMONY_DESKTOP.checkUpdate?.().then(info => DeskUpdate.onInfo(info)).catch(() => {});
   }
   paintNav();
+  if (typeof DlQueuePop !== 'undefined') DlQueuePop.paintBtn();
   $('#nav').addEventListener('click', e => { const b = e.target.closest('.ngrp'); if (b) navToggle(b.dataset.g); });
   Bus.addEventListener('playlists', sidePlaylists); sidePlaylists();
   paintTabs();
@@ -7794,6 +8005,7 @@ async function boot() {
   Wave.init();
   Engine.init(); wirePlayer();
   if (typeof Temi !== 'undefined') { Temi.apply(); Temi.wireChrome(); }
+  DlQueuePop.init();
   if (typeof Palette !== 'undefined') Palette.init();
   if (typeof AudioPro !== 'undefined') AudioPro.init();
   if (typeof Gusti !== 'undefined') Gusti.init();

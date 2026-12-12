@@ -17,12 +17,20 @@ contextBridge.exposeInMainWorld('ARMONY_DESKTOP', {
   toggleMini: () => ipcRenderer.invoke('desktop:mini:toggle'),
   setTheme: isLight => ipcRenderer.send('desktop:theme', Boolean(isLight)),
   checkUpdate: () => ipcRenderer.invoke('desktop:update:check'),
+  downloadUpdate: () => ipcRenderer.invoke('desktop:update:download'),
+  installUpdate: () => ipcRenderer.invoke('desktop:update:install'),
   openExternal: url => ipcRenderer.invoke('desktop:openExternal', url),
   onUpdate: cb => {
     if (typeof cb !== 'function') return () => {};
     const handler = (_ev, info) => cb(info);
     ipcRenderer.on('desktop:update', handler);
     return () => ipcRenderer.removeListener('desktop:update', handler);
+  },
+  onUpdateProgress: cb => {
+    if (typeof cb !== 'function') return () => {};
+    const handler = (_ev, prog) => cb(prog);
+    ipcRenderer.on('desktop:update:progress', handler);
+    return () => ipcRenderer.removeListener('desktop:update:progress', handler);
   },
 
   login: (svc, ctx = {}) => {
