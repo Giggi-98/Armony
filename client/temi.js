@@ -74,6 +74,7 @@ const Temi = (() => {
   function apply() {
     const root = document.documentElement, st = root.style, dark = isDark(), sk = curSkinObj();
     if (P.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = P.theme;
+    window.ARMONY_DESKTOP?.setTheme?.(!dark);
     root.dataset.skin = sk.id;
     const fontMode = P.fontMode === 'auto' || !P.fontMode ? (sk.ed ? 'editorial' : 'classic') : P.fontMode;
     root.dataset.font = fontMode;

@@ -10,6 +10,8 @@ Armony - la libreria: playlist intelligenti, salute della libreria, testi cercat
   POST /api/salute/unisci                {album: [id…]}: stesso anno e stesso artista dell'album per tutti, così Navidrome
                                          li rimette insieme
   PUT  /api/salute/testi                 {on}: il giro dei testi acceso o spento
+  GET  /api/salute/sanifica              solo amministratori: riepilogo brani scaricati, playlist Navidrome e playlist esterne
+  POST /api/salute/sanifica              solo amministratori: cancella brani scaricati (tutti o per playlist scelte) e rilancia scansione
 
 ─── PERCHÉ le regole le valuta Navidrome ───
 Navidrome sa già fare le playlist intelligenti (i file .nsp, e il campo `rules` della sua API): le aggiorna da solo e le
@@ -568,6 +570,160 @@ def auto_api():
     on = bool((request.get_json(silent=True) or {}).get("on"))
     set_setting("controlli_auto", "1" if on else "0")
     return jsonify(ok=True, on=on)
+
+
+def _sanifica_snapshot():
+    """Legge da Navidrome (sola lettura) tutti i brani in MUSIC_DIR, le playlist e i brani fuori playlist."""
+    nd = A.importa.nd()
+    try:
+        files = {}
+        for mid, lib_path, rel_path, size in nd.execute(
+            "SELECT m.id, l.path, m.path, coalesce(m.size, 0) FROM media_file m "
+            "JOIN library l ON l.id = m.library_id WHERE coalesce(m.missing, 0) = 0"
+        ):
+            if (lib_path or "").rstrip("/") != A.NAVIDROME_MUSIC:
+                continue
+            files[mid] = (rel_path or "", int(size or 0))
+
+        pls = []
+        pl_tracks = {}
+        for pid, name, owner, rules in nd.execute(
+            "SELECT p.id, p.name, coalesce(u.user_name, ''), coalesce(p.rules, '') "
+            "FROM playlist p LEFT JOIN user u ON u.id = p.owner_id ORDER BY lower(p.name)"
+        ):
+            mids = {r[0] for r in nd.execute("SELECT media_file_id FROM playlist_tracks WHERE playlist_id = ?", (pid,)) if r[0] in files}
+            pl_tracks[pid] = mids
+            pls.append({
+                "id": pid,
+                "name": name or "Playlist",
+                "owner": owner,
+                "smart": bool(rules and rules.strip()),
+                "tracks": len(mids),
+                "size_bytes": sum(files[m][1] for m in mids),
+            })
+    finally:
+        nd.close()
+
+    in_any = set()
+    for s in pl_tracks.values():
+        in_any.update(s)
+    orphans = set(files.keys()) - in_any
+    return files, pls, pl_tracks, orphans
+
+
+@bp.get("/api/salute/sanifica")
+def sanifica_info():
+    try:
+        files, pls, _, orphans = _sanifica_snapshot()
+    except Exception:
+        return jsonify(error=A.ND_DB_ERR), 503
+    ext = db.all_("SELECT id, svc, name, user, items FROM ext_playlists ORDER BY created DESC")
+    ext_list = [{
+        "id": r["id"], "svc": r["svc"], "name": r["name"], "user": r["user"],
+        "total": len(json.loads(r["items"] or "[]")),
+    } for r in ext]
+    return jsonify(
+        total_tracks=len(files),
+        total_bytes=sum(v[1] for v in files.values()),
+        orphan_tracks=len(orphans),
+        orphan_bytes=sum(files[m][1] for m in orphans),
+        playlists=pls,
+        ext_playlists=ext_list,
+    )
+
+
+@bp.post("/api/salute/sanifica")
+def sanifica_run():
+    j = request.get_json(silent=True) or {}
+    if str(j.get("confirm") or "").strip().upper() != "SANIFICA":
+        return jsonify(error="Conferma mancante: scrivi SANIFICA per procedere."), 400
+    mode = j.get("mode") if j.get("mode") in ("all", "playlists") else "playlists"
+    sel_pls = [str(x) for x in (j.get("playlist_ids") or []) if isinstance(x, str) and x.strip()]
+    include_orphans = bool(j.get("include_orphans"))
+    keep_shared = bool(j.get("keep_shared", True))
+    delete_playlists = bool(j.get("delete_playlists", True))
+    del_ext = [str(x) for x in (j.get("delete_ext_ids") or []) if isinstance(x, str) and x.strip()]
+
+    try:
+        files, pls, pl_tracks, orphans = _sanifica_snapshot()
+    except Exception:
+        return jsonify(error=A.ND_DB_ERR), 503
+
+    valid_pl_ids = {p["id"] for p in pls}
+    sel_set = {p for p in sel_pls if p in valid_pl_ids}
+
+    if mode == "all":
+        target_ids = set(files.keys())
+        pls_to_del = [p["id"] for p in pls if not p["smart"]] if delete_playlists else []
+    else:
+        target_ids = set()
+        for pid in sel_set:
+            target_ids.update(pl_tracks.get(pid, set()))
+        if keep_shared and target_ids:
+            protected = set()
+            for pid, mids in pl_tracks.items():
+                if pid not in sel_set:
+                    protected.update(mids)
+            target_ids -= protected
+        if include_orphans:
+            target_ids.update(orphans)
+        pls_to_del = list(sel_set) if delete_playlists else []
+
+    root = os.path.realpath(A.MUSIC_DIR)
+    deleted_files = 0
+    freed_bytes = 0
+    errors = []
+    dirs = set()
+    for mid in target_ids:
+        rel_path, size = files[mid]
+        full = os.path.realpath(os.path.join(root, rel_path))
+        if not full.startswith(root + os.sep):
+            errors.append(f"{rel_path}: percorso fuori dalla cartella musica")
+            continue
+        try:
+            os.remove(full)
+            deleted_files += 1
+            freed_bytes += size
+            dirs.add(os.path.dirname(full))
+        except FileNotFoundError:
+            deleted_files += 1
+            dirs.add(os.path.dirname(full))
+        except OSError as e:
+            errors.append(f"{os.path.basename(full)}: {str(e)[:120]}")
+    for d in sorted(dirs, key=len, reverse=True):
+        A.prune(d, root)
+
+    deleted_playlists = 0
+    for pid in pls_to_del:
+        try:
+            A.federazione.nd_get("deletePlaylist", id=pid)
+            deleted_playlists += 1
+        except Exception as e:
+            errors.append(f"playlist {pid}: {str(e)[:120]}")
+
+    deleted_ext = 0
+    for eid in del_ext:
+        db.run("DELETE FROM ext_playlists WHERE id = ?", eid)
+        deleted_ext += 1
+
+    if deleted_files or deleted_playlists:
+        try:
+            A.federazione.nd_get("startScan")
+        except Exception:
+            pass
+        try:
+            A.pres_put({"type": "libreria"})
+        except Exception:
+            pass
+
+    return jsonify(
+        ok=True,
+        deleted_files=deleted_files,
+        freed_bytes=freed_bytes,
+        deleted_playlists=deleted_playlists,
+        deleted_ext=deleted_ext,
+        errors=errors[:20],
+    )
 
 
 sveglia_c = threading.Event()

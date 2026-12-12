@@ -288,7 +288,8 @@ const Fonti = (() => {
       $('#exDel')?.addEventListener('click', async () => {
         if (!confirm(`Rimuovere la playlist «${pl.name}» dalle fonti sincronizzate?`)) return;
         await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}`, { method: 'DELETE' });
-        toast('Playlist rimossa.'); location.hash = '#/libreria/fonti';
+        emit('playlists');
+        toast('Playlist rimossa.'); location.hash = '#/libreria/playlist';
       });
       return;
     }
@@ -438,7 +439,8 @@ const Fonti = (() => {
       e.currentTarget.disabled = true;
       try {
         const r = await dlApi('/api/spotify/link', { method: 'POST', body: JSON.stringify({ url: u, mode: $('#spLinkMode').value, auto_sync: $('#spLinkAuto').checked }) });
-        toast(`Playlist «${r.name}» (${r.total} brani) aggiunta.`); $('#spLinkUrl').value = '';
+        emit('playlists');
+        toast(`Playlist «${r.name}» (${r.total} brani) aggiunta alla libreria.`); $('#spLinkUrl').value = '';
         location.hash = '#/fonti/' + encodeURIComponent(r.id);
       } catch (err) { toast(err.message); }
       e.currentTarget.disabled = false;
@@ -455,7 +457,8 @@ const Fonti = (() => {
       const off = window.ARMONY_DESKTOP?.onProgress?.(m => { if (prog) prog.textContent = m; });
       try {
         const res = await window.ARMONY_DESKTOP[action]('spotify', deskCtx());
-        toast(`Spotify sincronizzato: ${res?.synced || 0} playlist su Armony!`);
+        emit('playlists');
+        toast(`Spotify sincronizzato: ${res?.synced || 0} playlist aggiunte alla libreria!`);
         renderConnections(box);
       } catch (e) {
         if (prog) prog.textContent = e.message || 'Operazione annullata.';
@@ -479,6 +482,7 @@ const Fonti = (() => {
         out.innerHTML = `Importate <b>${j.playlists.length} playlist</b> (${j.liked} preferiti, ${j.albums} album, ${j.artists} artisti)` +
           (j.history_added ? ` e <b>${j.history_added} ascolti storici</b> nelle Statistiche` : '') +
           (j.queued ? ` · ${j.queued} brani messi in download` : '') + '. <a href="#/fonti">Apri le playlist →</a>';
+        emit('playlists');
         toast('Archivio Spotify importato!');
       } catch (err) { out.textContent = err.message; toast(err.message); }
       e.target.value = '';

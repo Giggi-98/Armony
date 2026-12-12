@@ -1826,9 +1826,13 @@ const PlDir = {
   remove(n) { this.save(this.all().filter(d => d.n !== n)); toast('Cartella tolta: le playlist restano.'); }
 };
 async function playlistsInto(box, n) {
-  const [pr, st] = await Promise.all([api('getPlaylists'), api('getStarred2').catch(() => null)]);
+  const extP = typeof Fonti !== 'undefined' && Fonti.spOk() ? dlApi('/api/ext/playlists').catch(() => null) : Promise.resolve(null);
+  const [pr, st, ex] = await Promise.all([api('getPlaylists'), api('getStarred2').catch(() => null), extP]);
   if (stale(n) || !box.isConnected) return;
-  const pls = arr(pr.playlists.playlist), favs = arr(st?.starred2?.song).length, o = { by: 'recent', ...store.get('plOrd', {}) }, me = srv().user;
+  const pls = arr(pr.playlists.playlist), extPls = arr(ex?.playlists), favs = arr(st?.starred2?.song).length, o = { by: 'recent', ...store.get('plOrd', {}) }, me = srv().user;
+  const lExtCard = p => `<a class="lcard" href="#/fonti/${encodeURIComponent(p.id)}">
+    <div class="lcover">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ic(p.svc === 'spotify' ? 'list' : 'ytm')}</div>
+    <b>${esc(p.name)}</b><small>${p.svc === 'spotify' ? 'Spotify' : 'YouTube Music'} · ${p.in_lib ? `${p.in_lib}/${p.total} sul server` : `${p.total} brani · streaming`}</small></a>`;
   const sortL = [['recent', 'Recenti'], ['alpha', 'Alfabetico'], ['owner', 'Creatore']];
   // elenco (come Spotify sul telefono) o griglia di copertine; si ricorda su questo dispositivo
   let mode = store.get('plView', matchMedia('(max-width:860px)').matches ? 'list' : 'grid'), dir = sessionStorage.getItem('armony:pldir');  // resta aperta quando la pagina si ridisegna
@@ -1839,14 +1843,15 @@ async function playlistsInto(box, n) {
     if (dir == null) sessionStorage.removeItem('armony:pldir'); else sessionStorage.setItem('armony:pldir', dir);
     const l = pls.filter(p => Q ? cleanTxt(`${p.name} ${p.owner || ''}`).includes(Q) : open ? open.ids.includes(p.id) : !inDir.has(p.id))
       .sort({ recent: (a, b) => cmp(b.changed || b.created, a.changed || a.created), alpha: (a, b) => cmp(a.name, b.name), owner: (a, b) => (a.owner !== me) - (b.owner !== me) || cmp(a.owner, b.owner) || cmp(a.name, b.name) }[o.by]);
+    const exVis = open ? [] : extPls.filter(p => !Q || cleanTxt(`${p.name} ${p.svc}`).includes(Q));
     $('#plCards').className = 'lcards ' + mode;
     $('#plDirHead').innerHTML = open ? `<button class="icon-btn" data-dir="" aria-label="Tutte le playlist">${ic('chevl')}</button>${ic('folder')}<b>${esc(open.n)}</b>
       <button class="icon-btn" data-dirx="ren" aria-label="Rinomina la cartella" title="Rinomina">${ic('pen')}</button><button class="icon-btn" data-dirx="del" aria-label="Togli la cartella (le playlist restano)" title="Togli la cartella">${ic('trash')}</button>` : '';
     if (open) { $('#plCards').innerHTML = l.map(lPlCard).join('') || '<p class="sub">Cartella vuota: sposta qui una playlist dal suo menu («Sposta in una cartella»).</p>'; return; }
     const dirCards = Q ? '' : dirs.map(d => `<button class="lcard dir" data-dir="${esc(d.n)}"><div class="lcover">${ic('folder')}</div><b>${esc(d.n)}</b><small>Cartella · ${d.ids.length} ${d.ids.length === 1 ? 'playlist' : 'playlist'}</small></button>`).join('');
     $('#plCards').innerHTML = (!Q || cleanTxt('preferiti').includes(Q) ? `<a class="lcard favs" href="#/preferiti"><div class="lcover">${ic('heart', true)}</div><b>Preferiti</b><small>Playlist · ${favs} ${favs === 1 ? 'brano' : 'brani'}</small></a>` : '')
-      + dirCards + l.map(lPlCard).join('') + (Q && !l.length ? `<p class="sub">Nessuna playlist con «${esc(q)}».</p>` : '');
-    const cnt = $('#plCount'); if (cnt) cnt.textContent = `${(open ? l.length : pls.length + 1)} ELEMENTI`;
+      + dirCards + l.map(lPlCard).join('') + exVis.map(lExtCard).join('') + (Q && !l.length && !exVis.length ? `<p class="sub">Nessuna playlist con «${esc(q)}».</p>` : '');
+    const cnt = $('#plCount'); if (cnt) cnt.textContent = `${(open ? l.length : pls.length + exVis.length + 1)} ELEMENTI`;
   };
   box.innerHTML = `<div class="st-toolbar">
       <label class="ordq">${ic('search')}<input type="search" id="plQ" placeholder="Cerca nelle playlist" aria-label="Cerca nelle playlist" autocomplete="off"></label>
@@ -4996,8 +5001,8 @@ function vSettings(id = location.hash.split('/')[2]) {
   window.ARMONY_APP ? ['dev', 'app', 'App Android & Desktop', 'phone', 'apk aggiornamento versione telefono android desktop windows linux', '<div class="panel" id="appBox"><p class="sub">Controllo…</p></div><div id="dnsBox"></div><div id="apkBox"></div>']
     : ['dev', 'app', 'App Android & Desktop', 'phone', 'apk app android telefono desktop windows linux scarica installa qr mini player', '<div class="panel" id="apkBox"><p class="sub">Controllo…</p></div>'],
 
-  ['dev', 'backup', 'Backup e trasferimento', 'archive', 'esporta importa file amico scorciatoie tastiera ripristina reset cancella vergine', `<p class="sub">Sposta tutto su un altro telefono, o passa la configurazione a un amico in dieci secondi.</p>
-  <div class="row"><button class="btn" data-act="exportset">Esporta impostazioni</button><button class="btn" data-act="importset">Importa impostazioni</button><a class="btn" href="#/tasti">Scorciatoie da tastiera</a></div>
+  ['dev', 'backup', 'Backup e trasferimento', 'archive', 'esporta importa file amico scorciatoie tastiera ripristina reset cancella vergine sanifica pulizia', `<p class="sub">Sposta tutto su un altro telefono, o passa la configurazione a un amico in dieci secondi.</p>
+  <div class="row"><button class="btn" data-act="exportset">Esporta impostazioni</button><button class="btn" data-act="importset">Importa impostazioni</button><a class="btn" href="#/tasti">Scorciatoie da tastiera</a>${adm && caps.includes('sanifica') ? `<button class="btn" id="bSanificaOpen">${ic('trash')} Sanifica brani scaricati</button>` : ''}</div>
   <div class="row" style="margin-top:var(--s5);padding-top:var(--s4);border-top:1px solid var(--line)"><span class="grow" style="min-width:200px"><b>Ripristina ${NATIVE ? 'l\'app' : 'questo browser'}</b><br><small style="color:var(--muted)">Toglie server, chiavi, brani offline e preferenze da questo dispositivo, come appena installata.</small></span><button class="btn danger" data-act="resetapp">Ripristina</button></div>`],
 
   // ---------------- area Server: solo amministratori
@@ -5120,6 +5125,7 @@ function vSettings(id = location.hash.split('/')[2]) {
     } catch (e) { toast(e.message); }
   });
   if (adm) { refreshUpdate(); refreshUsers(); refreshReg(); refreshYt(); refreshTrasf(); refreshSalute(); }
+  $('#bSanificaOpen')?.addEventListener('click', () => sanificaSheet());
   if (window.ARMONY_APP) { AppUpdate.paint(); NetDns.paint(); }
   Local.paint();
   if (typeof Fonti !== 'undefined' && $('#connBox')) Fonti.renderConnections($('#connBox'));
@@ -5994,7 +6000,7 @@ async function refreshSalute() {
   box.innerHTML = `<div class="panel slhead">
       <div class="sltiles">${tile(r.brani, 'brani')}${tile(pct + '%', 'con il testo')}${tile(items.length, 'da sistemare', items.length ? 'warn' : 'ok')}${tile(quando, 'ultimo controllo')}</div>
       ${!C.elenco.length ? '' : sc.on ? `<div class="slscan"><span class="grow"><b>Controllo in corso: ${sc.fatti} di ${sc.tot}</b><span class="trbar"><i style="width:${sc.tot ? Math.round(sc.fatti * 100 / sc.tot) : 0}%"></i></span></span><button class="btn sm" id="slStop">Ferma</button></div>`
-        : `<div class="row"><button class="btn primary" id="slGo">${ic('search')} Controlla la libreria</button></div>`}
+        : `<div class="row"><button class="btn primary" id="slGo">${ic('search')} Controlla la libreria</button>${dlSrv()?.me?.caps?.includes('sanifica') ? `<button class="btn" id="slSanifica">${ic('trash')} Sanifica brani scaricati</button>` : ''}</div>`}
       <label class="check" ${C.elenco.length ? '' : 'hidden'}><input type="checkbox" id="slAuto" ${C.auto ? 'checked' : ''}><span>Controlla da solo ogni brano nuovo<small>Download, caricamenti e copie dalla rete: appena arrivano, con tutti i controlli (anche la durata dell'originale). Se c'è qualcosa, una notifica.</small></span></label>
       <label class="check"><input type="checkbox" id="slTesti" ${T.on ? 'checked' : ''}><span>Cerca i testi che mancano<small>${T.on ? esc(T.fermo || (T.corrente ? `Su LRCLIB: ${T.corrente} · trovati ${T.trovati} su ${T.fatti} provati` : 'Un brano ogni 2 secondi, salvati accanto ai brani (.lrc): li leggono anche le altre app.')) : 'Spento.'}</small></span></label></div>
     <section class="panel slres"><div class="slres-h"><b>Da sistemare</b><span class="grow"></span>${items.length ? `<label class="slall"><input type="checkbox" id="slAll" ${vis.length && salSel.size === Math.min(vis.length, 300) ? 'checked' : ''}> Seleziona tutti</label>` : ''}</div>
@@ -6016,6 +6022,7 @@ async function refreshSalute() {
   $('#slAuto').onchange = e => put('/api/salute/auto', e.target.checked);
   $('#slTesti').onchange = e => put('/api/salute/testi', e.target.checked);
   $('#slGo') && ($('#slGo').onclick = () => saluteSheet(C));
+  $('#slSanifica') && ($('#slSanifica').onclick = () => sanificaSheet());
   $('#slStop') && ($('#slStop').onclick = () => dlApi('/api/salute/ferma', { method: 'POST' }).then(refreshSalute));
   const slf = box.querySelector('.slf'), slc = slf?.querySelector('input:checked')?.parentElement;
   if (slc) slf.scrollLeft += slc.getBoundingClientRect().left - slf.getBoundingClientRect().left - 16;
@@ -6061,6 +6068,79 @@ function saluteSheet(C) {
     catch (e) { toast(e.message); }
   };
   closeOutside(d); d.showModal();
+}
+// Sanificazione libreria: cancella brani scaricati scegliendo quali playlist sanificare o riparti da zero
+async function sanificaSheet() {
+  const d = $('#dlg'); d.className = 'sheet smart';
+  d.innerHTML = `<div class="head"><span class="grow"><b style="display:block">Sanifica brani scaricati</b><small style="color:var(--muted)">Caricamento riepilogo libreria…</small></span></div><div class="smbody"><p class="sub">Analizzo playlist e file sul server…</p></div>`;
+  closeOutside(d); d.showModal();
+  let info;
+  try { info = await dlApi('/api/salute/sanifica'); } catch (e) { d.close(); return toast(e.message || 'Errore lettura libreria.'); }
+  const mb = b => b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : (b >= 1048576 ? Math.round(b / 1048576) + ' MB' : Math.round(b / 1024) + ' KB');
+  const pls = info.playlists || [], exts = info.ext_playlists || [];
+  d.innerHTML = `<div class="head"><span class="grow"><b style="display:block">Sanifica libreria e riparti da zero</b>
+      <small style="color:var(--muted)">${info.total_tracks} brani scaricati (${mb(info.total_bytes)}) · ${pls.length} playlist Navidrome · ${info.orphan_tracks} brani fuori playlist</small></span></div>
+    <div class="smbody">
+      <div class="seg" role="radiogroup" aria-label="Modalità sanificazione">
+        <label><input type="radio" name="sanMode" value="playlists" checked><span>Scegli playlist da sanificare</span></label>
+        <label><input type="radio" name="sanMode" value="all"><span>Riparti da zero (tutti i brani)</span></label>
+      </div>
+      <div id="sanPlWrap" class="stack" style="gap:8px">
+        <div class="row" style="justify-content:space-between;align-items:center">
+          <b style="font-size:.88rem">Playlist Navidrome (${pls.length})</b>
+          <span class="row" style="gap:6px"><button type="button" class="btn sm" id="sanAll">Tutte</button><button type="button" class="btn sm" id="sanNone">Nessuna</button></span>
+        </div>
+        <div style="max-height:200px;overflow-y:auto;border:1px solid var(--hairline);border-radius:var(--r-m);padding:6px 10px">
+          ${pls.length ? pls.map(p => `<label class="check" style="padding:4px 0"><input type="checkbox" class="san-pl" value="${esc(p.id)}"><span><b>${esc(p.name)}</b>${p.smart ? ' <span class="tag">intelligente</span>' : ''}<small>${p.tracks} brani · ${mb(p.size_bytes)}${p.owner ? ' · ' + esc(p.owner) : ''}</small></span></label>`).join('') : '<p class="sub" style="margin:6px 0">Nessuna playlist Navidrome.</p>'}
+        </div>
+        <label class="check"><input type="checkbox" id="sanKeep" checked><span>Proteggi brani condivisi<small>Non cancella dal disco i brani presenti anche in playlist NON selezionate.</small></span></label>
+        <label class="check"><input type="checkbox" id="sanOrph"><span>Includi brani fuori da ogni playlist (${info.orphan_tracks} brani · ${mb(info.orphan_bytes)})</span></label>
+      </div>
+      <label class="check"><input type="checkbox" id="sanDelPl" checked><span>Elimina anche le playlist Navidrome selezionate<small>Le playlist sincronizzate Spotify restano intatte nella libreria in streaming.</small></span></label>
+      ${exts.length ? `<details class="conn-more"><summary>Opzionale: rimuovi anche playlist sincronizzate Spotify / YTM (${exts.length})</summary>
+        <div style="max-height:150px;overflow-y:auto;margin-top:8px">${exts.map(x => `<label class="check" style="padding:3px 0"><input type="checkbox" class="san-ext" value="${esc(x.id)}"><span>${esc(x.name)}<small>${x.svc === 'spotify' ? 'Spotify' : 'YouTube Music'} · ${x.total} brani</small></span></label>`).join('')}</div></details>` : ''}
+      <label class="f"><span>Scrivi <code>SANIFICA</code> per confermare l'eliminazione irreversibile dei file audio</span><input type="text" id="sanConf" placeholder="SANIFICA" autocomplete="off"></label>
+      <div class="row"><button type="button" class="btn danger" id="sanGo" disabled>${ic('trash')} Esegui sanificazione</button><button type="button" class="btn" onclick="this.closest('dialog').close()">Annulla</button></div>
+    </div>`;
+  const syncUi = () => {
+    const mode = d.querySelector('input[name="sanMode"]:checked')?.value || 'playlists';
+    $('#sanPlWrap').hidden = mode === 'all';
+    const okConf = ($('#sanConf').value || '').trim().toUpperCase() === 'SANIFICA';
+    const hasTarget = mode === 'all' || d.querySelectorAll('.san-pl:checked').length > 0 || $('#sanOrph')?.checked || d.querySelectorAll('.san-ext:checked').length > 0;
+    $('#sanGo').disabled = !(okConf && hasTarget);
+  };
+  d.querySelectorAll('input[name="sanMode"], .san-pl, .san-ext, #sanOrph').forEach(el => el.onchange = syncUi);
+  $('#sanConf').oninput = syncUi;
+  $('#sanAll').onclick = () => { d.querySelectorAll('.san-pl').forEach(c => c.checked = true); syncUi(); };
+  $('#sanNone').onclick = () => { d.querySelectorAll('.san-pl').forEach(c => c.checked = false); syncUi(); };
+  $('#sanGo').onclick = async () => {
+    const mode = d.querySelector('input[name="sanMode"]:checked')?.value || 'playlists';
+    const playlist_ids = [...d.querySelectorAll('.san-pl:checked')].map(c => c.value);
+    const delete_ext_ids = [...d.querySelectorAll('.san-ext:checked')].map(c => c.value);
+    $('#sanGo').disabled = true;
+    try {
+      const res = await dlApi('/api/salute/sanifica', {
+        method: 'POST',
+        body: JSON.stringify({
+          confirm: 'SANIFICA',
+          mode,
+          playlist_ids,
+          include_orphans: !!$('#sanOrph')?.checked,
+          keep_shared: !!$('#sanKeep')?.checked,
+          delete_playlists: !!$('#sanDelPl')?.checked,
+          delete_ext_ids,
+        }),
+      });
+      d.close();
+      toast(`Sanificazione completata: ${res.deleted_files} file eliminati (${mb(res.freed_bytes)}), ${res.deleted_playlists} playlist rimosse.`);
+      emit('playlists');
+      refreshSalute();
+    } catch (e) {
+      $('#sanGo').disabled = false;
+      toast(e.message || 'Errore durante la sanificazione.');
+    }
+  };
+  syncUi();
 }
 async function refreshFed() {
   const box = $('#fedBox'); if (!box) return;
@@ -7611,14 +7691,19 @@ function wirePlayer() {
 let _likedCount = null;
 async function sidePlaylists() {
   const box = $('#sidePl'); if (!box) return;
-  let pls = []; try { if (srv()) pls = arr((await api('getPlaylists')).playlists?.playlist); } catch {}
+  let pls = [], extPls = [];
+  try { if (srv()) pls = arr((await api('getPlaylists')).playlists?.playlist); } catch {}
+  try { if (typeof Fonti !== 'undefined' && Fonti.spOk()) extPls = arr((await dlApi('/api/ext/playlists')).playlists); } catch {}
   let likedN = _likedCount ?? 0;
   if (_likedCount == null && srv()) { try { _likedCount = likedN = arr((await api('getStarred2')).starred2?.song).length; } catch {} }
   const cur = (location.hash.match(/^#\/playlist\/(.+)/) || [])[1], curId = cur ? decodeURIComponent(cur) : '';
+  const curExt = (location.hash.match(/^#\/fonti\/(.+)/) || [])[1], curExtId = curExt ? decodeURIComponent(curExt) : '';
   const dirs = Array.isArray(P.plDir) ? P.plDir : [], inDir = new Set(dirs.flatMap(d => d.ids || []));
   const byId = new Map(pls.map(p => [p.id, p]));
   const row = p => `<a href="#/playlist/${encodeURIComponent(p.id)}" data-pl="${esc(p.id)}" data-drop-pl="${esc(p.id)}" title="${esc(p.name)}"${curId === p.id ? ' class="on"' : ''}>
     <span class="pic">${p.songCount ? imgTag(p.coverArt, 80) : ic('list')}</span><span class="grow"><b>${esc(p.name)}</b><small>${esc(p.owner || srv()?.user || '')}</small></span><span class="pl-cnt">${p.songCount || 0}</span></a>`;
+  const extRow = p => `<a href="#/fonti/${encodeURIComponent(p.id)}" title="${esc(p.name)} (${p.svc === 'spotify' ? 'Spotify' : 'YTM'})"${curExtId === p.id ? ' class="on"' : ''}>
+    <span class="pic">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ic(p.svc === 'spotify' ? 'list' : 'ytm')}</span><span class="grow"><b>${esc(p.name)}</b><small>${p.svc === 'spotify' ? 'Spotify' : 'YTM'}</small></span><span class="pl-cnt">${p.total || 0}</span></a>`;
   const dirHtml = dirs.map(d => {
     const items = (d.ids || []).map(id => byId.get(id)).filter(Boolean);
     return items.length ? `<div class="pldir-h">${ic('list')}<span>${esc(d.name)}</span></div>${items.map(row).join('')}` : '';
@@ -7626,7 +7711,7 @@ async function sidePlaylists() {
   const loose = pls.filter(p => !inDir.has(p.id));
   const likedRow = `<a href="#/preferiti" class="pl-liked${Scene.r === 'preferiti' ? ' on' : ''}" data-drop-liked="1" title="Brani che ti piacciono">
     <span class="pic pl-heart">${ic('heart')}</span><span class="grow"><b>Brani che ti piacciono</b><small>Preferiti</small></span><span class="pl-cnt" id="sideLikedCnt">${likedN}</span></a>`;
-  box.innerHTML = `<div class="pl-head"><h3>Playlist</h3><button class="icon-btn pl-add" id="sidePlAdd" type="button" title="Nuova playlist o importa" aria-label="Nuova playlist o importa">${ic('plus')}</button></div>${likedRow}${dirHtml}${loose.map(row).join('')}`;
+  box.innerHTML = `<div class="pl-head"><h3>Playlist</h3><button class="icon-btn pl-add" id="sidePlAdd" type="button" title="Nuova playlist o importa" aria-label="Nuova playlist o importa">${ic('plus')}</button></div>${likedRow}${dirHtml}${loose.map(row).join('')}${extPls.map(extRow).join('')}`;
   $('#sidePlAdd')?.addEventListener('click', () => {
     const d = $('#dlg'); d.className = 'sheet';
     d.innerHTML = `<div class="head"><b>Playlist</b></div>

@@ -225,7 +225,20 @@ h3{font-size:.95rem;font-weight:700;line-height:1.25;margin:0 0 var(--s2)}
   .topbar #hBell,.topbar #themeBtn{background:var(--surface);border:1px solid var(--hairline)}
   .topbar #hProf{border-width:1.5px}.topbar #hProf .pav{--sz:28px}
   .topbar #wrNow{width:30px;height:30px;padding:0}
-  :root:is([data-r="ora"],[data-r="testo"]) .app{grid-template-rows:0 minmax(0,1fr)}
+  /* Finestra App Desktop senza barra blu nativa Windows: topbar trascinabile + spazio per _ □ X */
+  :root[data-desktop="win32"] .topbar{-webkit-app-region:drag;padding-right:148px}
+  :root[data-desktop="win32"] .topbar button,
+  :root[data-desktop="win32"] .topbar a,
+  :root[data-desktop="win32"] .topbar input,
+  :root[data-desktop="win32"] .tb-nav,
+  :root[data-desktop="win32"] .tb-src,
+  :root[data-desktop="win32"] .tb-search,
+  :root[data-desktop="win32"] .tb-right{-webkit-app-region:no-drag}
+  :root[data-desktop="darwin"] aside{padding-top:38px}
+  /* In riproduzione (#/ora): proporzioni contenute su finestre Desktop 720p/900p senza tagli in alto */
+  :root[data-r="ora"] .now:not(.song){padding-top:var(--s4);grid-template-columns:minmax(240px,min(340px,38vh)) minmax(0,1fr);gap:clamp(20px,3.5vw,48px)}
+  :root[data-r="ora"] .bigdisc{max-width:min(320px,38vh);margin:0 auto}
+  :root[data-r="ora"] .lyrics{max-height:calc(100vh - var(--topbar-h,44px) - var(--player-h,88px) - 180px)}
   body:has(#themeBtn:not([hidden])) .lhead,
   body:has(#hBell:not([hidden])) .lhead,
   body:has(#hProf:not([hidden])) .lhead{padding-right:0!important}
@@ -270,7 +283,7 @@ h3{font-size:.95rem;font-weight:700;line-height:1.25;margin:0 0 var(--s2)}
   .side-top{display:contents}
 }
 :root[data-login] .topbar,:root[data-login] #edgeLight{display:none!important}
-:root:is([data-r="ora"],[data-r="testo"]) .topbar{display:none}
+@media (max-width:860px){:root:is([data-r="ora"],[data-r="testo"]) .topbar{display:none}}
 
 /* Cartelle e conteggi mono nella sidebar */
 #sidePl .pl-cnt{font:400 11px/1 var(--mono);color:var(--muted);margin-left:auto;padding-left:6px;font-variant-numeric:tabular-nums}
@@ -513,7 +526,7 @@ h3{font-size:.95rem;font-weight:700;line-height:1.25;margin:0 0 var(--s2)}
 #sidePl a.pl-liked .pl-heart{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 55%,#000));color:var(--on-accent);display:grid;place-items:center}
 #sidePl a.pl-liked .pl-heart svg{width:15px;height:15px;fill:currentColor;stroke:none}
 #sidePl a.drop-hot{outline:2px solid var(--accent);background:var(--accent-soft)}
-.side-foot{display:flex;flex-direction:column;gap:6px;margin-top:auto;padding-top:10px;border-top:1px solid var(--hairline)}
+.side-foot{display:flex;flex-direction:column;gap:6px;margin-top:auto;position:sticky;bottom:0;background:var(--bg);padding:10px 0 4px;border-top:1px solid var(--hairline);z-index:2}
 .side-foot .ctx{margin-top:0}
 @media (min-width:861px){.side-foot .ctx{display:none}}
 .side-set{position:relative;display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:var(--r-m);color:var(--muted);text-decoration:none;font-weight:600;font-size:14px;transition:background .15s,color .15s}

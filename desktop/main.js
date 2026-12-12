@@ -158,6 +158,11 @@ function createMainWindow() {
     icon: iconPath('icon.png'),
     autoHideMenuBar: true,
     show: !store.get('startMinimized'),
+    ...(process.platform === 'win32'
+      ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#e6e8f0', height: 44 } }
+      : process.platform === 'darwin'
+        ? { titleBarStyle: 'hiddenInset' }
+        : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -409,6 +414,13 @@ function registerIpc() {
   });
 
   ipcMain.handle('desktop:mini:toggle', () => toggleMini());
+  ipcMain.on('desktop:theme', (_ev, isLight) => {
+    if (process.platform === 'win32' && mainWin && !mainWin.isDestroyed() && typeof mainWin.setTitleBarOverlay === 'function') {
+      try {
+        mainWin.setTitleBarOverlay({ color: '#00000000', symbolColor: isLight ? '#18181b' : '#e6e8f0', height: 44 });
+      } catch {}
+    }
+  });
 
   // Launcher IPC
   ipcMain.handle('launcher:state', () => ({

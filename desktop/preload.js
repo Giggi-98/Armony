@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('ARMONY_DESKTOP', {
   setPrefs: patch => ipcRenderer.invoke('desktop:prefs:set', patch),
   openServerPicker: () => ipcRenderer.invoke('desktop:server:picker'),
   toggleMini: () => ipcRenderer.invoke('desktop:mini:toggle'),
+  setTheme: isLight => ipcRenderer.send('desktop:theme', Boolean(isLight)),
 
   login: (svc, ctx = {}) => {
     const s = safeSvc(svc);
@@ -73,4 +74,10 @@ contextBridge.exposeInMainWorld('ARMONY_DESKTOP', {
     ipcRenderer.on('player:command', handler);
     return () => ipcRenderer.removeListener('player:command', handler);
   },
+});
+
+window.addEventListener('DOMContentLoaded', () => {
+  try {
+    document.documentElement.dataset.desktop = process.platform;
+  } catch {}
 });

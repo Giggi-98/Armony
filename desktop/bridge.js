@@ -287,103 +287,280 @@ async function fetchAllSpotifyLibrary(bearer, extraHeaders, win, onProgress) {
   return { accountName, playlists };
 }
 
-async function fetchViaPathfinder(bearer, extraHeaders, hashes, win, onProgress, pathfinderUrl = 'https://api-partner.spotify.com/pathfinder/v1/query') {
-  const query = async (opName, variables, fallbackHash) => {
-    const sha256Hash = hashes.get(opName) || fallbackHash;
-    if (!sha256Hash) throw new Error(`Hash Pathfinder mancante per ${opName}`);
-    return spFetchJson(
-      pathfinderUrl,
-      bearer,
-      extraHeaders,
-      win,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          operationName: opName,
-          variables,
-          extensions: { persistedQuery: { version: 1, sha256Hash } },
-        }),
-      }
-    );
-  };
-
-  onProgress('Spotify Web API limitata · leggo la libreria tramite Web Player…');
-  let accountName = 'Account Spotify';
+function parsePathfinderReq(rawUrl, method = 'POST', postData = '') {
   try {
-    const prof = await query('profileAttributes', {}, hashes.get('profileAttributes'));
-    accountName = String(prof?.data?.me?.profile?.name || prof?.data?.me?.profile?.username || accountName).trim();
-  } catch {}
-
-  const playlists = [];
-  if (hashes.has('fetchLibraryTracks')) {
-    const likedTracks = [];
-    let offset = 0;
-    while (likedTracks.length < 2000) {
-      const r = await query('fetchLibraryTracks', { offset, limit: 50 });
-      const items = r?.data?.me?.library?.tracks?.items || [];
-      for (const it of items) {
-        const t = normPathfinderTrack(it?.track || it);
-        if (t) likedTracks.push(t);
-      }
-      const tot = Number(r?.data?.me?.library?.tracks?.totalCount || 0);
-      offset += items.length;
-      if (!items.length || offset >= tot) break;
+    const u = new URL(String(rawUrl || ''));
+    const baseUrl = `${u.origin}${u.pathname}`;
+    const m = String(method || 'POST').toUpperCase();
+    if (m === 'GET' || u.searchParams.has('operationName')) {
+      const opName = u.searchParams.get('operationName') || '';
+      const ext = JSON.parse(u.searchParams.get('extensions') || '{}');
+      const variables = JSON.parse(u.searchParams.get('variables') || '{}');
+      const sha256Hash = ext?.persistedQuery?.sha256Hash || '';
+      if (opName && sha256Hash) return { opName, sha256Hash, method: 'GET', baseUrl, variables };
     }
-    if (likedTracks.length) {
-      playlists.push({
-        id: 'liked',
-        name: 'Brani che ti piacciono (Spotify)',
-        desc: `Sincronizzati da ${accountName} tramite Armony Desktop`,
-        cover: '',
-        tracks: likedTracks,
+    if (postData) {
+      const j = JSON.parse(String(postData));
+      const opName = j?.operationName || '';
+      const sha256Hash = j?.extensions?.persistedQuery?.sha256Hash || '';
+      const variables = j?.variables && typeof j.variables === 'object' ? j.variables : {};
+      if (opName && sha256Hash) return { opName, sha256Hash, method: 'POST', baseUrl, variables };
+    }
+  } catch {}
+  return null;
+}
+
+function createPfStore() {
+  return {
+    accountName: '',
+    ops: { profile: null, liked: null, library: null, playlist: null },
+    likedMap: new Map(),
+    likedTotal: 0,
+    playlistMetas: new Map(), // uri -> { id, uri, name, desc, cover }
+    playlistTracks: new Map(), // uri -> { map: Map, total: number }
+  };
+}
+
+function extractPathfinderPayload(json, meta, store) {
+  if (!json || typeof json !== 'object' || !store) return;
+  const d = json.data;
+  if (!d || typeof d !== 'object') return;
+
+  const prof = d.me?.profile;
+  if (prof && (prof.name || prof.username)) {
+    store.accountName = String(prof.name || prof.username).trim();
+    if (meta) store.ops.profile = meta;
+  }
+
+  const libTracks = d.me?.library?.tracks;
+  if (libTracks && Array.isArray(libTracks.items)) {
+    if (meta) store.ops.liked = meta;
+    if (typeof libTracks.totalCount === 'number') store.likedTotal = libTracks.totalCount;
+    for (const it of libTracks.items) {
+      const t = normPathfinderTrack(it?.track || it);
+      if (t) {
+        const k = t.uri || `${t.artist}|${t.title}`;
+        if (!store.likedMap.has(k)) store.likedMap.set(k, t);
+      }
+    }
+  }
+
+  const libItems = d.me?.libraryV3?.items;
+  if (Array.isArray(libItems)) {
+    if (meta) store.ops.library = meta;
+    for (const row of libItems) {
+      const wrap = row?.item;
+      const pd = wrap?.data || (wrap?.uri ? wrap : null);
+      const uri = pd?.uri || '';
+      if (!uri.startsWith('spotify:playlist:')) continue;
+      const id = uri.split(':').pop();
+      const imgs = pd?.images?.items?.[0]?.sources || pd?.images?.sources || [];
+      store.playlistMetas.set(uri, {
+        id,
+        uri,
+        name: String(pd?.name || 'Playlist'),
+        desc: String(pd?.description || ''),
+        cover: imgs.length ? String(imgs[0].url || '') : '',
       });
     }
   }
 
-  if (hashes.has('libraryV3')) {
-    const lib = await query('libraryV3', {
-      filters: ['Playlists'],
-      order: null,
-      textFilter: '',
-      features: ['LIKED_SONGS', 'YOUR_EPISODES_V2'],
-      limit: 100,
-      offset: 0,
-      flatten: false,
-      expandedFolders: [],
-      folderUri: null,
-      includeFoldersWhenFlattening: true,
+  const plContent = d.playlistV2?.content;
+  if (plContent && Array.isArray(plContent.items)) {
+    if (meta) store.ops.playlist = meta;
+    const uri = String(d.playlistV2?.uri || meta?.variables?.uri || '');
+    if (uri) {
+      let bucket = store.playlistTracks.get(uri);
+      if (!bucket) {
+        bucket = { map: new Map(), total: 0 };
+        store.playlistTracks.set(uri, bucket);
+      }
+      if (typeof plContent.totalCount === 'number') bucket.total = plContent.totalCount;
+      for (const it of plContent.items) {
+        const t = normPathfinderTrack(it);
+        if (t) {
+          const k = t.uri || `${t.artist}|${t.title}|${bucket.map.size}`;
+          if (!bucket.map.has(k)) bucket.map.set(k, t);
+        }
+      }
+    }
+  }
+}
+
+async function callPathfinderOp(opMeta, variables, bearer, extraHeaders, win) {
+  if (!opMeta || !opMeta.opName || !opMeta.sha256Hash) {
+    throw new Error('Operazione Pathfinder non disponibile');
+  }
+  const ext = { persistedQuery: { version: 1, sha256Hash: opMeta.sha256Hash } };
+  if (opMeta.method === 'GET') {
+    const qs = new URLSearchParams({
+      operationName: opMeta.opName,
+      variables: JSON.stringify(variables || {}),
+      extensions: JSON.stringify(ext),
     });
-    const plEntries = (lib?.data?.me?.libraryV3?.items || []).filter(x => x?.item?.__typename === 'PlaylistResponseWrapper');
-    if (hashes.has('fetchPlaylist')) {
-      for (let i = 0; i < plEntries.length; i++) {
-        const pd = plEntries[i]?.item?.data;
-        if (!pd?.uri) continue;
-        const pid = String(pd.uri).split(':').pop();
-        const pname = String(pd.name || 'Playlist');
-        onProgress(`Sincronizzo playlist ${i + 1}/${plEntries.length}: ${pname}`);
-        const tracks = [];
-        let offset = 0;
-        while (tracks.length < 2000) {
-          const r = await query('fetchPlaylist', { uri: pd.uri, offset, limit: 100 });
+    return spFetchJson(`${opMeta.baseUrl}?${qs.toString()}`, bearer, extraHeaders, win, { method: 'GET' });
+  }
+  return spFetchJson(opMeta.baseUrl, bearer, extraHeaders, win, {
+    method: 'POST',
+    body: JSON.stringify({
+      operationName: opMeta.opName,
+      variables: variables || {},
+      extensions: ext,
+    }),
+  });
+}
+
+async function scanDomPlaylists(win) {
+  if (!win || win.isDestroyed()) return [];
+  try {
+    const list = await win.webContents.executeJavaScript(`
+      (() => {
+        const seen = new Map();
+        for (const a of document.querySelectorAll('a[href*="/playlist/"]')) {
+          const m = String(a.getAttribute('href') || '').match(/\\/playlist\\/([A-Za-z0-9]{10,40})/);
+          if (!m) continue;
+          const id = m[1];
+          const name = (a.textContent || a.getAttribute('aria-label') || '').trim().split('\\n')[0].trim();
+          if (!seen.has(id)) seen.set(id, { id, uri: 'spotify:playlist:' + id, name: name || 'Playlist', desc: '', cover: '' });
+        }
+        return [...seen.values()];
+      })()
+    `);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+async function fetchViaPathfinder(bearer, extraHeaders, pfStore, pfOpsByName, win, ua, onProgress) {
+  onProgress('Leggo la libreria Spotify tramite sessione Web Player…');
+
+  const getOp = (slot, fallbackNames) => {
+    if (pfStore.ops[slot]) return pfStore.ops[slot];
+    for (const n of fallbackNames) {
+      if (pfOpsByName.has(n)) return pfOpsByName.get(n);
+    }
+    return null;
+  };
+
+  if (!pfStore.accountName) {
+    const profOp = getOp('profile', ['profileAttributes']);
+    if (profOp) {
+      try {
+        const prof = await callPathfinderOp(profOp, {}, bearer, extraHeaders, win);
+        extractPathfinderPayload(prof, profOp, pfStore);
+      } catch {}
+    }
+  }
+  const accountName = pfStore.accountName || 'Account Spotify';
+
+  // 1. Completa «Brani che ti piacciono» (partendo da ciò che CDP ha già catturato)
+  const likedOp = getOp('liked', ['fetchLibraryTracks']);
+  if (likedOp) {
+    let offset = pfStore.likedMap.size;
+    let total = pfStore.likedTotal || (offset > 0 ? offset : 50);
+    if (offset === 0 || offset < total) {
+      onProgress(`Connesso come ${accountName} · leggo «Brani che ti piacciono»…`);
+      while (pfStore.likedMap.size < 2000 && (offset === 0 || offset < total)) {
+        try {
+          const r = await callPathfinderOp(likedOp, { offset, limit: 50 }, bearer, extraHeaders, win);
+          const items = r?.data?.me?.library?.tracks?.items || [];
+          extractPathfinderPayload(r, likedOp, pfStore);
+          total = Number(r?.data?.me?.library?.tracks?.totalCount || pfStore.likedTotal || 0);
+          offset += items.length;
+          if (!items.length || offset >= total) break;
+          await sleep(180);
+        } catch {
+          break;
+        }
+      }
+    }
+  }
+
+  // 2. Se la lista playlist non è ancora arrivata da libraryV3, interrogala o leggila dal DOM
+  if (pfStore.playlistMetas.size === 0) {
+    const libOp = getOp('library', ['libraryV3']);
+    if (libOp) {
+      try {
+        const r = await callPathfinderOp(libOp, {
+          filters: ['Playlists'],
+          order: null,
+          textFilter: '',
+          features: ['LIKED_SONGS', 'YOUR_EPISODES_V2'],
+          limit: 100,
+          offset: 0,
+          flatten: false,
+          expandedFolders: [],
+          folderUri: null,
+          includeFoldersWhenFlattening: true,
+        }, bearer, extraHeaders, win);
+        extractPathfinderPayload(r, libOp, pfStore);
+      } catch {}
+    }
+  }
+  if (pfStore.playlistMetas.size === 0) {
+    const domPls = await scanDomPlaylists(win);
+    for (const p of domPls) pfStore.playlistMetas.set(p.uri, p);
+  }
+
+  const metas = [...pfStore.playlistMetas.values()].slice(0, 150);
+
+  // 3. Se manca l'operazione fetchPlaylist, apriamo in background la prima playlist per catturarne l'hash vivo
+  let plOp = getOp('playlist', ['fetchPlaylist', 'fetchPlaylistContents', 'fetchPlaylistWithGatedEntityRelations']);
+  if (!plOp && metas.length > 0 && win && !win.isDestroyed()) {
+    onProgress(`Preparo lettura di ${metas.length} playlist…`);
+    win.loadURL(`https://open.spotify.com/playlist/${encodeURIComponent(metas[0].id)}`, { userAgent: ua }).catch(() => {});
+    const waitUntil = Date.now() + 5500;
+    while (Date.now() < waitUntil && !win.isDestroyed()) {
+      plOp = getOp('playlist', ['fetchPlaylist', 'fetchPlaylistContents', 'fetchPlaylistWithGatedEntityRelations']);
+      if (plOp) break;
+      await sleep(250);
+    }
+  }
+
+  const playlists = [];
+  if (pfStore.likedMap.size > 0) {
+    playlists.push({
+      id: 'liked',
+      name: 'Brani che ti piacciono (Spotify)',
+      desc: `Sincronizzati da ${accountName} tramite Armony Desktop`,
+      cover: '',
+      tracks: [...pfStore.likedMap.values()],
+    });
+  }
+
+  if (plOp && metas.length > 0) {
+    for (let i = 0; i < metas.length; i++) {
+      const pd = metas[i];
+      onProgress(`Sincronizzo playlist ${i + 1}/${metas.length}: ${pd.name}`);
+      const bucket = pfStore.playlistTracks.get(pd.uri) || { map: new Map(), total: 0 };
+      pfStore.playlistTracks.set(pd.uri, bucket);
+      let offset = bucket.map.size;
+      let total = bucket.total || 0;
+      const baseVars = plOp.variables && typeof plOp.variables === 'object' ? { ...plOp.variables } : {};
+      while (bucket.map.size < 2000 && (offset === 0 || offset < total)) {
+        try {
+          const vars = { ...baseVars, uri: pd.uri, offset, limit: 100 };
+          const r = await callPathfinderOp(plOp, vars, bearer, extraHeaders, win);
           const content = r?.data?.playlistV2?.content;
           const items = content?.items || [];
-          for (const it of items) {
-            const t = normPathfinderTrack(it);
-            if (t) tracks.push(t);
-          }
+          extractPathfinderPayload(r, { ...plOp, variables: vars }, pfStore);
+          total = Number(content?.totalCount || bucket.total || 0);
           offset += items.length;
-          if (!items.length || offset >= Number(content?.totalCount || 0)) break;
+          if (!items.length || offset >= total) break;
+          await sleep(180);
+        } catch {
+          break;
         }
-        if (tracks.length) {
-          const imgs = pd.images?.items?.[0]?.sources || [];
-          playlists.push({
-            id: pid,
-            name: pname,
-            desc: String(pd.description || ''),
-            cover: imgs.length ? String(imgs[0].url || '') : '',
-            tracks,
-          });
-        }
+      }
+      if (bucket.map.size > 0) {
+        playlists.push({
+          id: pd.id,
+          name: pd.name,
+          desc: pd.desc,
+          cover: pd.cover,
+          tracks: [...bucket.map.values()],
+        });
       }
     }
   }
@@ -497,13 +674,11 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
 
   let capturedBearer = '';
   const capturedHeaders = { 'user-agent': ua };
-  const pathfinderHashes = new Map();
-  let pathfinderUrl = 'https://api-partner.spotify.com/pathfinder/v1/query';
+  const pfStore = createPfStore();
+  const pfOpsByName = new Map();
   let hadSession = false;
 
-  const headerFilter = { urls: ['https://*.spotify.com/*'] };
-  const onBeforeSend = (details, callback) => {
-    const hdrs = details.requestHeaders || {};
+  const absorbHeaders = (hdrs = {}) => {
     for (const [k, v] of Object.entries(hdrs)) {
       const lk = k.toLowerCase();
       if (lk === 'authorization' && typeof v === 'string' && v.startsWith('Bearer ')) {
@@ -516,20 +691,23 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
         capturedHeaders[lk] = v.trim();
       }
     }
+  };
+
+  const headerFilter = { urls: ['https://*.spotify.com/*'] };
+  const onBeforeSend = (details, callback) => {
+    absorbHeaders(details.requestHeaders);
     callback({ requestHeaders: details.requestHeaders });
   };
 
   const pfFilter = { urls: ['https://api-partner.spotify.com/pathfinder/*'] };
   const onBeforeReq = (details, callback) => {
     try {
-      if (details.url) pathfinderUrl = details.url.split('?')[0];
+      let postText = '';
       for (const row of details.uploadData || []) {
-        if (!row.bytes) continue;
-        const j = JSON.parse(row.bytes.toString('utf8'));
-        const op = j?.operationName;
-        const sha = j?.extensions?.persistedQuery?.sha256Hash;
-        if (op && sha) pathfinderHashes.set(op, sha);
+        if (row.bytes) { postText = row.bytes.toString('utf8'); break; }
       }
+      const meta = parsePathfinderReq(details.url, details.method, postText);
+      if (meta) pfOpsByName.set(meta.opName, meta);
     } catch {}
     callback({});
   };
@@ -547,6 +725,8 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
     let triedDomSession = false;
     let triedCollectionRefresh = false;
     let redirectedToCollection = false;
+    let cdpAttached = false;
+    const pendingPf = new Map();
     const startedAt = Date.now();
 
     const win = new BrowserWindow({
@@ -564,6 +744,43 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
         sandbox: true,
       },
     });
+
+    // Cattura passiva via CDP delle risposte Pathfinder del Web Player (evita rate-limit 429 su api.spotify.com)
+    try {
+      win.webContents.debugger.attach('1.3');
+      cdpAttached = true;
+      win.webContents.debugger.sendCommand('Network.enable').catch(() => {});
+      win.webContents.debugger.on('message', (_evt, method, params) => {
+        if (method === 'Network.requestWillBeSent') {
+          const req = params?.request;
+          if (!req?.url) return;
+          if (req.url.includes('.spotify.com/')) absorbHeaders(req.headers);
+          if (req.url.startsWith('https://api-partner.spotify.com/pathfinder/')) {
+            const meta = parsePathfinderReq(req.url, req.method, req.postData || '');
+            if (meta) {
+              pfOpsByName.set(meta.opName, meta);
+              pendingPf.set(params.requestId, meta);
+            }
+          }
+        } else if (method === 'Network.loadingFinished') {
+          const meta = pendingPf.get(params?.requestId);
+          if (!meta) return;
+          pendingPf.delete(params.requestId);
+          if (win.isDestroyed() || !cdpAttached) return;
+          win.webContents.debugger.sendCommand('Network.getResponseBody', { requestId: params.requestId })
+            .then(res => {
+              if (!res?.body) return;
+              const txt = res.base64Encoded ? Buffer.from(res.body, 'base64').toString('utf8') : res.body;
+              extractPathfinderPayload(JSON.parse(txt), meta, pfStore);
+            })
+            .catch(() => {});
+        } else if (method === 'Network.loadingFailed') {
+          pendingPf.delete(params?.requestId);
+        }
+      });
+    } catch {
+      cdpAttached = false;
+    }
 
     win.webContents.setWindowOpenHandler(({ url }) => {
       if (isAllowedSpotifyPopup(url)) {
@@ -588,6 +805,11 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
 
     const cleanup = () => {
       if (timer) { clearInterval(timer); timer = null; }
+      if (cdpAttached && !win.isDestroyed()) {
+        try { win.webContents.debugger.detach(); } catch {}
+      }
+      cdpAttached = false;
+      pendingPf.clear();
       try { ses.webRequest.onBeforeSendHeaders(headerFilter, null); } catch {}
       try { ses.webRequest.onBeforeRequest(pfFilter, null); } catch {}
     };
@@ -684,28 +906,29 @@ async function loginOrSyncSpotify(parentWin, { serverUrl, token, allowedOrigin, 
 
         if (!capturedBearer) return;
 
+        // Lascia ~2.5s al Web Player per emettere client-token + libraryV3/fetchLibraryTracks in CDP
+        const pfWarm = pfStore.playlistMetas.size > 0 || pfStore.likedMap.size > 0 || (capturedHeaders['client-token'] && pfOpsByName.size >= 2);
+        if (!pfWarm && elapsed < 3200) return;
+
         syncing = true;
         let libData = null;
+        let pfErrMsg = '';
+        // 1. Prima Pathfinder (sessione Web Player: zero 429 su api.spotify.com)
         try {
-          libData = await fetchAllSpotifyLibrary(capturedBearer, capturedHeaders, win, onProgress);
-        } catch (err) {
-          lastError = err.message || 'errore API';
-          // Nei primi 12s un 401 può essere un token ancora anonimo pre-idratazione: riprova al tick dopo
-          if (err.status === 401 && elapsed < 12000) {
-            capturedBearer = '';
-            syncing = false;
-            return;
-          }
-          // Se v1 è bloccato (401/403), prova Pathfinder nel contesto autenticato
-          if (err.status === 401 || err.status === 403 || pathfinderHashes.size > 0) {
-            try {
-              libData = await fetchViaPathfinder(capturedBearer, capturedHeaders, pathfinderHashes, win, onProgress, pathfinderUrl);
-            } catch (pfErr) {
-              lastError = `${err.message}; Pathfinder: ${pfErr.message}`;
-              throw new Error(`Accesso Spotify completato, ma Spotify ha rifiutato la lettura della libreria (${lastError}). Riprova o usa my_spotify_data.zip.`);
+          libData = await fetchViaPathfinder(capturedBearer, capturedHeaders, pfStore, pfOpsByName, win, ua, onProgress);
+        } catch (pfErr) {
+          pfErrMsg = pfErr.message || 'errore Pathfinder';
+          // 2. Fallback Web API v1 con client-token
+          try {
+            libData = await fetchAllSpotifyLibrary(capturedBearer, capturedHeaders, win, onProgress);
+          } catch (apiErr) {
+            lastError = `${apiErr.message}; Pathfinder: ${pfErrMsg}`;
+            if (apiErr.status === 401 && elapsed < 12000) {
+              capturedBearer = '';
+              syncing = false;
+              return;
             }
-          } else {
-            throw err;
+            throw new Error(`Accesso Spotify completato, ma Spotify ha rifiutato la lettura della libreria (${lastError}). Riprova o usa my_spotify_data.zip.`);
           }
         }
 
@@ -772,4 +995,7 @@ module.exports = {
   isAllowedSpotifyPopup,
   normSpotifyTrack,
   normPathfinderTrack,
+  parsePathfinderReq,
+  createPfStore,
+  extractPathfinderPayload,
 };
