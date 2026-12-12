@@ -5,7 +5,7 @@ const Viz = (() => {
   let mode = () => P.vizMode || 'ring';
   let showLyr = () => P.vizLyr !== false;
   let coverImg = null, coverUrlCur = '', pal = [[221, 255, 71], [124, 224, 255], [255, 92, 58]];
-  let peaks = new Float32Array(72), trails = [], rings = [], motes = [];
+  let peaks = new Float32Array(72), smoothBands = new Float32Array(72), smoothWave = new Float32Array(128), trails = [], rings = [], motes = [];
   let freqBuf = null, timeBuf = null, lastBeat = 0, bassSmooth = 0, lyrData = null;
 
   function initMotes() {
@@ -50,9 +50,10 @@ const Viz = (() => {
 
   function sampleAudio(now) {
     const N = 72;
+    if (Engine.ctx?.state === 'suspended' && !Engine.el.paused) Engine.ctx.resume().catch(() => { });
     const here = Engine.analyser && !Live.remote() && Jam.mode !== 'broadcast' && !Engine.el.paused;
-    const bands = new Float32Array(N), wave = new Float32Array(128);
-    let bass = 0, mid = 0, high = 0;
+    const raw = new Float32Array(N), wave = new Float32Array(128);
+    let bass = 0, mid = 0, high = 0, hasSignal = false;
     if (here) {
       if (!freqBuf || freqBuf.length !== Engine.analyser.frequencyBinCount) {
         freqBuf = new Uint8Array(Engine.analyser.frequencyBinCount);
@@ -60,22 +61,53 @@ const Viz = (() => {
       }
       Engine.analyser.getByteFrequencyData(freqBuf);
       Engine.analyser.getByteTimeDomainData(timeBuf);
+      // Bande logaritmiche reali (28 Hz -> 14 kHz): media di tutti i bin FFT dentro ogni banda (niente picchi casuali)
+      const sr = Engine.ctx?.sampleRate || 48000;
+      const binHz = sr / (Engine.analyser.fftSize || 2048);
+      const minF = 28, maxF = Math.min(14000, sr * 0.45);
       for (let i = 0; i < N; i++) {
-        const idx = Math.min(freqBuf.length - 1, Math.floor(Math.pow(i / N, 1.55) * freqBuf.length * .72));
-        bands[i] = freqBuf[idx] / 255;
+        const f0 = minF * Math.pow(maxF / minF, i / N);
+        const f1 = minF * Math.pow(maxF / minF, (i + 1) / N);
+        const b0 = Math.max(1, Math.floor(f0 / binHz));
+        const b1 = Math.min(freqBuf.length - 1, Math.max(b0, Math.ceil(f1 / binHz)));
+        let sum = 0;
+        for (let b = b0; b <= b1; b++) sum += freqBuf[b];
+        const v = (sum / (b1 - b0 + 1)) / 255;
+        if (v > 0.01) hasSignal = true;
+        raw[i] = v;
       }
-      for (let i = 0; i < 128; i++) wave[i] = (timeBuf[Math.floor(i / 128 * timeBuf.length)] - 128) / 128;
-    } else if (isPlaying()) {
-      // Fallback calcolato dalla posizione del brano (DECISIONS 2026-10-09: telecomando / Jam broadcast)
-      const ph = playPos() * 2.4 + now * .0004;
+      if (hasSignal) {
+        // Sottocampionamento lineare dell'onda reale con leggero smoothing
+        for (let i = 0; i < 128; i++) {
+          const s = (timeBuf[Math.floor(i / 128 * timeBuf.length)] - 128) / 128;
+          smoothWave[i] += (s - smoothWave[i]) * 0.45;
+          wave[i] = smoothWave[i];
+        }
+      }
+    }
+    if (!hasSignal && isPlaying()) {
+      // Solo quando audio non è analizzabile localmente (telecomando / compat): onda calma e coerente
+      const ph = playPos() * 1.8;
       for (let i = 0; i < N; i++) {
-        const env = Math.exp(-Math.pow((i - 14) / 26, 2)) * .55 + .22;
-        bands[i] = Math.max(0, Math.min(1, env * (.42 + .32 * Math.sin(ph + i * .33) * Math.cos(ph * .57 + i * .14) + .2 * Math.sin(ph * 1.9 + i * .7) ** 2)));
+        const bell = Math.exp(-Math.pow((i - 18) / 22, 2)) * 0.55 + 0.12;
+        raw[i] = Math.max(0, Math.min(1, bell * (0.35 + 0.22 * Math.sin(ph - i * 0.12) ** 2)));
       }
       for (let i = 0; i < 128; i++) {
-        const x = i / 128 * Math.PI * 6;
-        wave[i] = .28 * Math.sin(x + ph * 2.2) * Math.sin(i / 128 * Math.PI) + .14 * Math.sin(x * 2.3 - ph * 3.1);
+        const env = Math.sin((i / 127) * Math.PI);
+        wave[i] = env * 0.22 * Math.sin((i / 128) * Math.PI * 4 - ph * 2.4);
       }
+    }
+    // Smoothing temporale asimmetrico (attacco veloce sul beat, rilascio morbido) + filtro spaziale 3-tap
+    const bands = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      const target = raw[i];
+      const alpha = target > smoothBands[i] ? 0.42 : 0.14;
+      smoothBands[i] += (target - smoothBands[i]) * alpha;
+    }
+    for (let i = 0; i < N; i++) {
+      const prev = smoothBands[Math.max(0, i - 1)];
+      const next = smoothBands[Math.min(N - 1, i + 1)];
+      bands[i] = prev * 0.2 + smoothBands[i] * 0.6 + next * 0.2;
     }
     for (let i = 0; i < 12; i++) bass += bands[i]; bass /= 12;
     for (let i = 12; i < 38; i++) mid += bands[i]; mid /= 26;
@@ -262,12 +294,16 @@ const Viz = (() => {
     el.id = 'vizOverlay'; el.className = 'viz-ov'; el.hidden = true;
     el.innerHTML = `<canvas id="vzCv"></canvas>
       <div class="vz-top">
-        <span class="mono-label">VISUALIZZATORE · <span id="vzModeLbl"></span></span>
+        <div class="vz-head">
+          <span class="mono-label">VISUALIZZATORE · <span id="vzModeLbl"></span></span>
+          <div class="vz-acts">
+            <button type="button" class="icon-btn" id="vzLyrBtn" title="Mostra/nascondi testo (L)" aria-label="Testo">${ic('lyrics')}</button>
+            <button type="button" class="icon-btn desk-only" id="vzFsBtn" title="Schermo intero (F)" aria-label="Schermo intero">${ic('expand')}</button>
+            <button type="button" class="icon-btn" id="vzCloseBtn" title="Chiudi (Esc)" aria-label="Chiudi">${ic('close')}</button>
+          </div>
+        </div>
         <div class="vz-modes">
           ${MODES.map(([k, l]) => `<button type="button" class="vz-chip" data-vm="${k}">${l}</button>`).join('')}
-          <button type="button" class="icon-btn" id="vzLyrBtn" title="Mostra/nascondi testo (L)" aria-label="Testo">${ic('lyrics')}</button>
-          <button type="button" class="icon-btn" id="vzFsBtn" title="Schermo intero (F)" aria-label="Schermo intero">${ic('expand')}</button>
-          <button type="button" class="icon-btn" id="vzCloseBtn" title="Chiudi (Esc)" aria-label="Chiudi">${ic('close')}</button>
         </div>
       </div>
       <div class="vz-bot">
@@ -275,17 +311,25 @@ const Viz = (() => {
         <b id="vzTitle"></b>
         <small id="vzSub"></small>
         <div class="vz-prog"><div class="vz-track"><i id="vzBar"></i></div><span class="mono-num" id="vzTime">0:00 / 0:00</span></div>
+        <div class="vz-ctl mobile-only">
+          <button type="button" class="icon-btn" id="vzPrev" aria-label="Precedente">${ic('prev')}</button>
+          <button type="button" class="vz-pp" id="vzPlay" aria-label="Riproduci o pausa">${ic('play', true)}</button>
+          <button type="button" class="icon-btn" id="vzNext" aria-label="Successivo">${ic('next')}</button>
+        </div>
       </div>`;
     document.body.appendChild(el);
     cv = $('#vzCv'); g = cv.getContext('2d');
     el.querySelectorAll('[data-vm]').forEach(b => b.onclick = () => setMode(b.dataset.vm));
+    $('#vzPrev')?.addEventListener('click', () => { ctlPrev(); showHud(); });
+    $('#vzNext')?.addEventListener('click', () => { ctlNext(false); showHud(); });
+    $('#vzPlay')?.addEventListener('click', () => { ctlToggle(); const pp = $('#vzPlay'); if (pp) pp.innerHTML = isPlaying() ? ic('pause') : ic('play', true); showHud(); });
     $('#vzLyrBtn').onclick = () => {
       P.vizLyr = !showLyr(); savePrefs();
       $('#vzLyrBtn').classList.toggle('on', showLyr());
       if (showLyr()) syncTrack();
       kick();
     };
-    $('#vzFsBtn').onclick = () => { document.fullscreenElement ? document.exitFullscreen?.() : el.requestFullscreen?.().catch(() => {}); };
+    $('#vzFsBtn').onclick = () => { document.fullscreenElement ? document.exitFullscreen?.() : el.requestFullscreen?.().catch(() => { }); };
     $('#vzCloseBtn').onclick = close;
     el.addEventListener('pointermove', showHud);
     el.addEventListener('pointerdown', showHud);

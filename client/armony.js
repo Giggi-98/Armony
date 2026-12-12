@@ -1834,7 +1834,7 @@ async function playlistsInto(box, n) {
   const pls = arr(pr.playlists.playlist), extPls = arr(ex?.playlists), favs = arr(st?.starred2?.song).length, o = { by: 'recent', ...store.get('plOrd', {}) }, me = srv().user;
   const lExtCard = p => `<a class="lcard" href="#/fonti/${encodeURIComponent(p.id)}">
     <div class="lcover">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ic(p.svc === 'spotify' ? 'list' : 'ytm')}</div>
-    <b>${esc(p.name)}</b><small>${p.svc === 'spotify' ? 'Spotify' : 'YouTube Music'} · ${p.in_lib ? `${p.in_lib}/${p.total} sul server` : `${p.total} brani · streaming`}</small></a>`;
+    <b>${esc(p.name)}</b><small>${p.svc === 'spotify' ? 'Spotify' : 'YouTube Music'} · ${p.in_lib ? `${p.in_lib}/${p.total} sul server` : `${p.total} ${p.total === 1 ? 'brano' : 'brani'} · streaming`}</small></a>`;
   const sortL = [['recent', 'Recenti'], ['alpha', 'Alfabetico'], ['owner', 'Creatore']];
   // elenco (come Spotify sul telefono) o griglia di copertine; si ricorda su questo dispositivo
   let mode = store.get('plView', matchMedia('(max-width:860px)').matches ? 'list' : 'grid'), dir = sessionStorage.getItem('armony:pldir');  // resta aperta quando la pagina si ridisegna
@@ -2534,7 +2534,7 @@ const Engine = {
       // limitatore: rapporto massimo, attacco immediato (il nodo guarda avanti di 6 ms); lo segue la compensazione tolta
       const l = this.lim = ctx.createDynamicsCompressor(); l.threshold.value = -1; l.knee.value = 0; l.ratio.value = 20; l.attack.value = 0; l.release.value = .1;
       const lo = ctx.createGain(); lo.gain.value = LIM_MAKEUP;
-      this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 512; this.analyser.smoothingTimeConstant = .8;
+      this.analyser = ctx.createAnalyser(); this.analyser.fftSize = 2048; this.analyser.smoothingTimeConstant = .82;
       if (typeof AudioPro !== 'undefined') AudioPro.attach(ctx, this.eq[9], this.comp); else this.eq[9].connect(this.comp);
       this.comp.connect(l); l.connect(lo); lo.connect(this.master); this.master.connect(this.analyser); this.analyser.connect(ctx.destination);
       this.dest = ctx.createMediaStreamDestination(); this.master.connect(this.dest);
@@ -3329,21 +3329,46 @@ async function vNow() {
   // disco e testi partono subito: il testo, quando arriva dalla rete, entra nel giro già in corso
   const canvas = $('#viz'), c2 = canvas.getContext('2d');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const buf = Engine.analyser ? new Uint8Array(Engine.analyser.frequencyBinCount) : null;
+  let buf = null;
+  const N = 96, HALF = N / 2, smoothRing = new Float32Array(HALF);
   let lastLine = -1;
   const loop = () => {
     if (!document.contains(canvas)) return;
     c2.clearRect(0, 0, 640, 640);
-    const here = buf && !Live.remote() && Jam.mode !== 'broadcast' && !Engine.el.paused;
+    if (Engine.analyser && (!buf || buf.length !== Engine.analyser.frequencyBinCount)) {
+      buf = new Uint8Array(Engine.analyser.frequencyBinCount);
+    }
+    if (Engine.ctx?.state === 'suspended' && !Engine.el.paused) Engine.ctx.resume().catch(() => {});
+    const here = buf && Engine.analyser && !Live.remote() && Jam.mode !== 'broadcast' && !Engine.el.paused;
     if (P.visualizer && !reduce && isPlaying() && (here || Live.remote() || broadcastGuest() || !buf)) {
-      if (here) Engine.analyser.getByteFrequencyData(buf);
-      const N = 96; c2.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ddff47'; c2.lineWidth = 4; c2.lineCap = 'round';
+      let hasSig = false;
+      if (here) {
+        Engine.analyser.getByteFrequencyData(buf);
+        const sr = Engine.ctx?.sampleRate || 48000, binHz = sr / (Engine.analyser.fftSize || 2048);
+        const minF = 32, maxF = Math.min(12000, sr * 0.42);
+        for (let i = 0; i < HALF; i++) {
+          const f0 = minF * Math.pow(maxF / minF, i / HALF), f1 = minF * Math.pow(maxF / minF, (i + 1) / HALF);
+          const b0 = Math.max(1, Math.floor(f0 / binHz)), b1 = Math.min(buf.length - 1, Math.max(b0, Math.ceil(f1 / binHz)));
+          let s = 0; for (let b = b0; b <= b1; b++) s += buf[b];
+          const v = (s / (b1 - b0 + 1)) / 255;
+          if (v > 0.01) hasSig = true;
+          smoothRing[i] += (v - smoothRing[i]) * (v > smoothRing[i] ? 0.42 : 0.16);
+        }
+      }
+      if (!hasSig) {
+        const ph = playPos() * 1.8;
+        for (let i = 0; i < HALF; i++) {
+          const v = (Math.exp(-Math.pow((i - 10) / 14, 2)) * 0.4 + 0.1) * (0.4 + 0.25 * Math.sin(ph - i * 0.14) ** 2);
+          smoothRing[i] += (v - smoothRing[i]) * 0.18;
+        }
+      }
+      c2.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ddff47'; c2.lineWidth = 4; c2.lineCap = 'round';
       for (let i = 0; i < N; i++) {
-        // senza audio qui: onde dolci sfasate (stessa forma, ampiezza più bassa), legate alla posizione del brano
-        const ph = playPos() * 2.2, v = here ? buf[Math.floor(Math.pow(i / N, 1.6) * buf.length * .75)] / 255
-          : .18 + .16 * Math.sin(ph + i * .37) * Math.sin(ph * .61 + i * .13) + .1 * Math.sin(ph * 1.7 + i * .9) ** 2;
-        const ang = i / N * Math.PI * 2 - Math.PI / 2, r1 = 255, r2 = r1 + 8 + v * 52;
-        c2.globalAlpha = .35 + v * .65;
+        const bi = i < HALF ? i : (N - 1 - i);
+        const prev = smoothRing[Math.max(0, bi - 1)], cur = smoothRing[bi], nxt = smoothRing[Math.min(HALF - 1, bi + 1)];
+        const v = prev * 0.2 + cur * 0.6 + nxt * 0.2;
+        const ang = i / N * Math.PI * 2 - Math.PI / 2, r1 = 255, r2 = r1 + 6 + v * 54;
+        c2.globalAlpha = .3 + v * .7;
         c2.beginPath(); c2.moveTo(320 + Math.cos(ang) * r1, 320 + Math.sin(ang) * r1); c2.lineTo(320 + Math.cos(ang) * r2, 320 + Math.sin(ang) * r2); c2.stroke();
       }
       c2.globalAlpha = 1;
@@ -3448,12 +3473,13 @@ async function vNow() {
 function nowTools() {
   const d = $('#dlg'); d.className = 'sheet'; const t = currentTrack();
   d.innerHTML = `${t ? `<div class="pcard"><span class="pic">${imgTag(t.coverArt, 112, t.serverId)}</span><span class="grow"><b>${esc(t.title)}</b><small>${esc(t.artist)}</small></span></div>` : ''}
+    ${typeof Gusti !== 'undefined' && t && !t.web ? `<button class="mi" data-t="vid">${ic('film')}<span class="grow">Video Mode<small>${Gusti.VideoMode.isOn() ? 'attivo · tocca per spegnere' : 'video sincronizzato al brano'}</small></span></button>` : ''}
     <button class="mi" data-t="sleep">${ic('moon')}<span class="grow">Timer di spegnimento${Sleep.end || Sleep.eot ? '<small>attivo</small>' : ''}</span></button>
     <button class="mi" data-t="speed">${ic('speed')}<span class="grow">Velocità<small>${P.speed}×</small></span></button>
     <button class="mi" data-t="eq">${ic('sliders')}<span class="grow">Equalizzatore</span></button>
     <button class="mi" data-t="q">${ic('album')}<span class="grow">Qualità di ascolto<small>${esc(QUALITIES[P.quality].label)}</small></span></button>
     ${t ? `<button class="mi" data-t="song">${ic('more')}<span class="grow">Azioni del brano<small>Playlist, coda, artista, album, condividi…</small></span></button>` : ''}`;
-  d.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { d.close(); ({ sleep: sleepDialog, speed: speedDialog, eq: eqDialog, q: qualityDialog, song: () => songMenu(currentTrack()) })[b.dataset.t](); });
+  d.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { d.close(); ({ vid: () => Gusti.VideoMode.toggle(true), sleep: sleepDialog, speed: speedDialog, eq: eqDialog, q: qualityDialog, song: () => songMenu(currentTrack()) })[b.dataset.t](); });
   closeOutside(d); d.showModal();
 }
 /* ================= tema: sul web un pulsante in alto a destra, nell'app in Impostazioni → Aspetto ================= */

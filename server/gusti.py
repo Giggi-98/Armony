@@ -196,42 +196,61 @@ def init(app, app_mod):
         return Response(txt, mimetype="text/vtt; charset=utf-8")
 
     # ==================== 2. Video Mode sincronizzato (risoluzione MP4 video-only/muxed per brano) ====================
+    def _vm_resolve_url(vid, title=""):
+        import yt_dlp
+        now = time.time()
+        cached = _VM_CACHE.get(vid)
+        if cached and cached[2] > now:
+            return cached
+        # Preferisce H.264 MP4 video-only (itag 136/135/134 via TVHTML5: 200 OK senza 403 PO-token, muto in <video>)
+        opts = {**A.yt_opts(), "quiet": True, "no_warnings": True, "noplaylist": True,
+                "format": "bestvideo[ext=mp4][vcodec^=avc1][height<=720]/bestvideo[ext=mp4][height<=720]/best[ext=mp4][height<=720]/18"}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+            url = (info or {}).get("url") or ""
+            if not url:
+                return None
+            hdrs = dict((info or {}).get("http_headers") or {})
+            entry = (url, hdrs, now + 1200, (info or {}).get("title") or title, int((info or {}).get("duration") or 0))
+            _VM_CACHE[vid] = entry
+            return entry
+
     @app.get("/api/gusti/videomode")
     def gusti_videomode():
         vid = (request.args.get("vid") or "").strip()
         title = (request.args.get("title") or "").strip()
         artist = (request.args.get("artist") or "").strip()
         if not VID_RE.match(vid):
-            # Se brano locale Navidrome, risolvi il video ufficiale tramite YouTube Music search
             if not title:
                 return jsonify(error="Parametri mancanti"), 400
             try:
                 res = ytmusic.search_ytm(f"{artist} {title} official video", "videos", user=_user())
-                cands = res.get("songs") or res.get("videos") or []
+                cands = res.get("videos") or res.get("songs") or []
                 if not cands:
                     res = ytmusic.search_ytm(f"{artist} {title}", "songs", user=_user())
                     cands = res.get("songs") or []
-                vid = (cands[0].get("ytm") or {}).get("vid") or ""
-            except Exception as e:
-                return jsonify(error=str(e)), 502
+                if cands:
+                    vid = (cands[0].get("ytm") or {}).get("vid") or str(cands[0].get("id") or "").replace("ytm:", "")
+            except Exception:
+                vid = ""
+            if not VID_RE.match(vid):
+                # Fallback yt-dlp ytsearch1 se la ricerca YTM non ha dato video
+                try:
+                    import yt_dlp
+                    with yt_dlp.YoutubeDL({**A.yt_opts(), "quiet": True, "no_warnings": True, "extract_flat": True, "noplaylist": True}) as ydl:
+                        s = ydl.extract_info(f"ytsearch1:{artist} {title} official music video", download=False)
+                        ent = (s or {}).get("entries") or []
+                        if ent and ent[0].get("id"):
+                            vid = str(ent[0]["id"])
+                except Exception:
+                    pass
         if not VID_RE.match(vid):
             return jsonify(error="Nessun video trovato per questo brano"), 404
-        # Usa yt-dlp per estrarre l'URL video MP4 H.264 (fino a 720p) e servilo via proxy server (evita 403 IP-bound su client remoti)
         try:
-            import yt_dlp
-            now = time.time()
-            cached = _VM_CACHE.get(vid)
-            if not cached or cached[2] <= now:
-                opts = {**A.yt_opts(), "quiet": True, "no_warnings": True,
-                        "format": "bestvideo[ext=mp4][vcodec^=avc1][height<=720]/best[ext=mp4][vcodec^=avc1][height<=720]/bestvideo[ext=mp4][height<=720]/18"}
-                with yt_dlp.YoutubeDL(opts) as ydl:
-                    info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
-                    url = info.get("url") or ""
-                    if not url:
-                        return jsonify(error="Flusso video non disponibile"), 404
-                    hdrs = dict(info.get("http_headers") or {})
-                    _VM_CACHE[vid] = (url, hdrs, now + 1200, info.get("title") or title, int(info.get("duration") or 0))
-            url, _, _, vtitle, vdur = _VM_CACHE[vid]
+            entry = _vm_resolve_url(vid, title)
+            if not entry:
+                return jsonify(error="Flusso video non disponibile"), 404
+            url, _, _, vtitle, vdur = entry
             return jsonify(vid=vid, url=url, proxy=f"/api/gusti/videomode/stream?vid={vid}", title=vtitle, duration=vdur)
         except Exception as e:
             return jsonify(error=f"Video non disponibile: {e}"), 502
@@ -241,10 +260,13 @@ def init(app, app_mod):
         vid = (request.args.get("vid") or "").strip()
         if not VID_RE.match(vid):
             return jsonify(error="ID video non valido"), 400
-        cached = _VM_CACHE.get(vid)
-        if not cached or cached[2] <= time.time():
-            return jsonify(error="Flusso scaduto: riattiva Video Mode"), 404
-        url, base_hdrs = cached[0], dict(cached[1])
+        try:
+            entry = _vm_resolve_url(vid)
+        except Exception as e:
+            return jsonify(error=f"Flusso video non disponibile: {e}"), 502
+        if not entry:
+            return jsonify(error="Flusso video non disponibile"), 404
+        url, base_hdrs = entry[0], dict(entry[1])
         rng = request.headers.get("Range")
         if rng:
             base_hdrs["Range"] = rng

@@ -66,7 +66,7 @@ function stereoOpus(sdp) {
   const pt = sdp.match(/a=rtpmap:(\d+) opus\/48000/i)?.[1]; if (!pt) return sdp;
   return sdp.replace(new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`), (m, p) => `a=fmtp:${pt} ${p.replace(/;?(stereo|sprop-stereo|maxaveragebitrate)=[^;]*/g, '')};stereo=1;sprop-stereo=1;maxaveragebitrate=192000`);
 }
-const wire = t => t && ({ id: t.id, web: t.web, title: t.title, artist: t.artist, album: t.album, albumId: t.albumId, artistId: t.artistId, duration: t.duration, coverArt: t.coverArt, rg: t.rg, genre: t.genre, jamBy: t.jamBy, fed: t.fed, serverUrl: t.serverUrl || absUrl(srv(t.serverId)?.url || ''), pub: t.pub || srv(t.serverId)?.me?.public || undefined });
+const wire = t => t && ({ id: t.id, web: t.web, ytm: t.ytm, title: t.title, artist: t.artist, album: t.album, albumId: t.albumId, artistId: t.artistId, duration: t.duration, coverArt: t.coverArt, rg: t.rg, genre: t.genre, jamBy: t.jamBy, fed: t.fed, serverUrl: t.serverUrl || absUrl(srv(t.serverId)?.url || ''), pub: t.pub || srv(t.serverId)?.me?.public || undefined });
 // lo stesso server si raggiunge con indirizzi diversi (in casa, Tailscale): si riconosce anche dall'indirizzo pubblico.
 // near: il server da cui arriva il brano quando è certo (i propri dispositivi collegati allo stesso server)
 const localize = (w, near) => {
@@ -76,7 +76,8 @@ const localize = (w, near) => {
   const same = x => absUrl(x.url) === w.serverUrl || (w.pub && x.me?.public === w.pub) || (x.me?.public && x.me.public === w.serverUrl);
   const n = near ? srv(near) : null;
   const s = (n && same(n) ? n : null) || S.servers.find(x => same(x) && !x.revoked && !x.pending) || S.servers.find(same) || (w.serverUrl ? n : null);
-  return { ...w, serverId: s ? s.id : 'nessuno' };
+  const ytm = w.ytm || (String(w.id || '').startsWith('ytm:') ? { vid: String(w.id).slice(4) } : undefined);
+  return { ...w, ...(ytm ? { ytm } : {}), serverId: s ? s.id : 'nessuno' };
 };
 // impronta della chiave con cui chi bussa riceverà il segreto: la vedono sia lui sia l'host. Se il server sostituisse la
 // chiave (per leggere il segreto), i due codici sarebbero diversi

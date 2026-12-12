@@ -1,7 +1,7 @@
 {
   "name": "armony-desktop",
   "productName": "Armony",
-  "version": "0.73.9",
+  "version": "0.73.10",
   "private": true,
   "description": "Armony Desktop: lettore nativo con Mini-Player, scorciatoie globali, System Tray e ponte di accesso integrato per Spotify e YouTube Music",
   "author": "Armony",

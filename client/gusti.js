@@ -21,19 +21,24 @@ const Gusti = (() => {
       clearInterval(syncIv); syncIv = null;
       if (vidEl) { try { vidEl.pause(); vidEl.removeAttribute('src'); vidEl.load(); } catch {} vidEl.remove(); vidEl = null; }
       $('#bigdisc')?.classList.remove('vm-on');
-      $('#nowVidBtn')?.classList.remove('on');
+      $('.np-art')?.classList.remove('vm-on');
+      $('#view .now')?.classList.remove('vm-active');
+      const btn = $('#nowVidBtn');
+      if (btn) { btn.classList.remove('on'); btn.innerHTML = `${ic('film')} Video`; }
       if (announce) toast('Video Mode spento.');
     }
 
     async function mount(t) {
       if (!active || !t || !location.hash.startsWith('#/ora')) return;
-      const box = $('#bigdisc'); if (!box) return;
+      const isMob = matchMedia('(max-width:860px)').matches;
+      const box = isMob ? $('.np-art') : $('#bigdisc'); if (!box) return;
       const k = key(t);
       if (curKey === k && vidEl && box.contains(vidEl)) return;
       curKey = k;
       box.querySelectorAll('.vm-video').forEach(x => x.remove());
       if (!capOk()) { stop(); return toast('Aggiorna il server Armony per usare Video Mode.'); }
-      const btn = $('#nowVidBtn'); if (btn) btn.classList.add('on');
+      const btn = $('#nowVidBtn');
+      if (btn) { btn.classList.add('on'); btn.innerHTML = `${ic('film')} Carico…`; }
       try {
         const qs = new URLSearchParams({ vid: t.ytm?.vid || '', title: t.title || '', artist: t.artist || '' });
         const r = await dlApi('/api/gusti/videomode?' + qs.toString());
@@ -59,6 +64,8 @@ const Gusti = (() => {
         v.addEventListener('loadeddata', () => {
           if (!active || curKey !== k) return;
           box.classList.add('vm-on');
+          $('#view .now')?.classList.add('vm-active');
+          if (btn) btn.innerHTML = `${ic('film')} Video attivo`;
           sync();
         }, { once: true });
         v.addEventListener('error', () => {
