@@ -122,6 +122,7 @@ import queue
 import json
 import os
 import re
+import unicodedata
 import secrets
 import shutil
 import socket
@@ -1525,7 +1526,89 @@ def yt_turno():
 
 
 JOB_KEYS = ("url", "mode", "format", "quality", "playlist", "folder", "sponsorblock", "meta", "track", "fed", "sost")
-DONE = ("completato", "completato con errori", "errore")
+DONE = ("completato", "completato con errori", "errore", "annullato")
+jcancel = set()  # id dei lavori fermati dall'utente (/api/jobs/stop-all)
+
+
+class DownloadCancelled(Exception):
+    pass
+
+
+_NOISE_TITLE_RE = re.compile(
+    r"\s*[\(\[](?:official\s*(?:music\s*)?video|official\s*audio|official\s*lyric\s*video|lyric\s*video|lyrics?|audio|video\s*ufficiale|hd|4k|hq|visualizer|explicit|clean|remastered\s*\d*)[\)\]]",
+    re.IGNORECASE,
+)
+_NOISE_ARTIST_RE = re.compile(r"(?:\s*-\s*topic|\s+vevo|\s+official)$", re.IGNORECASE)
+_BAD_ALBUM_RE = re.compile(r"^(?:\[?unknown\s*album\]?|sconosciuto|na|n/a|none|null)$", re.IGNORECASE)
+
+
+def normalizza_testo(s):
+    s = unicodedata.normalize("NFC", str(s or ""))
+    s = s.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"').replace("\u2013", "-").replace("\u2014", "-")
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def normalizza_artista(a):
+    a = normalizza_testo(a)
+    a = _NOISE_ARTIST_RE.sub("", a).strip(" -·")
+    return a[:200]
+
+
+def normalizza_titolo(t, artist=""):
+    t = normalizza_testo(t)
+    t = re.sub(r"_\d{2,3}k$", "", t)
+    for _ in range(3):
+        nt = _NOISE_TITLE_RE.sub("", t).strip()
+        if nt == t:
+            break
+        t = nt
+    lead = (artist or "").split(",")[0].strip()
+    if lead and t.lower().startswith(lead.lower() + " - "):
+        t = t[len(lead) + 3:].strip()
+    return t.strip(" -")[:300]
+
+
+def normalizza_album(a):
+    a = normalizza_testo(a)
+    if not a or _BAD_ALBUM_RE.match(a):
+        return ""
+    a = re.sub(r"\s*-\s*single$", "", a, flags=re.IGNORECASE).strip()
+    return a[:240]
+
+
+def normalizza_meta(meta):
+    """Pulisce e normalizza titolo, artista e album prima di mettere in coda il download."""
+    if not isinstance(meta, dict):
+        return {}
+    out = dict(meta)
+    art = normalizza_artista(out.get("artist") or out.get("albumartist") or "")
+    tit = normalizza_titolo(out.get("title") or "", art)
+    # Se l'artista manca ma il titolo ha la forma "Artista - Titolo", separali prima del download
+    if not art and " - " in tit:
+        p1, p2 = tit.split(" - ", 1)
+        if p1.strip() and p2.strip():
+            art = normalizza_artista(p1)
+            tit = normalizza_titolo(p2, art)
+    alb = normalizza_album(out.get("album") or "")
+    if art:
+        out["artist"] = art
+    else:
+        out.pop("artist", None)
+    if tit:
+        out["title"] = tit
+    else:
+        out.pop("title", None)
+    if alb:
+        out["album"] = alb
+    else:
+        out.pop("album", None)
+    if out.get("albumartist"):
+        aa = normalizza_artista(out["albumartist"])
+        if aa:
+            out["albumartist"] = aa
+        else:
+            out.pop("albumartist", None)
+    return out
 
 
 def jsave(jid):
@@ -1603,8 +1686,17 @@ def worker():
             jid, j = jq.get(timeout=30)
         except queue.Empty:
             continue
+        with jlock:
+            if jid in jcancel or jobs.get(jid, {}).get("status") == "annullato":
+                jcancel.discard(jid)
+                continue
         try:
             (run_brano if j.get("track") else federazione.run_copy if j.get("fed") else scelta.run_sost if j.get("sost") else run_job)(jid, j)
+        except DownloadCancelled:
+            with jlock:
+                jcancel.discard(jid)
+                if jid in jobs:
+                    jobs[jid].update(status="annullato", finished=time.time())
         except Exception as e:  # noqa: BLE001 — un lavoro rotto non deve fermare la coda
             jupdate(jid, status="errore", error=str(e)[:400], finished=time.time())
             diagnosi.errore("download", f"lavoro {jid} interrotto: {e}", e, user=jobs.get(jid, {}).get("by"))
@@ -1618,6 +1710,8 @@ def run_job(jid, j):
     jupdate(jid, status="in corso")
 
     def progress(d):
+        if jid in jcancel:
+            raise DownloadCancelled()
         info = d.get("info_dict") or {}
         title = info.get("title") or jobs[jid].get("title")
         if d["status"] == "downloading":
@@ -1718,6 +1812,8 @@ def run_job(jid, j):
         attivita(jobs[jid].get("by"), "download", f"ha scaricato «{t}»" if audio else f"ha scaricato il video «{t}»",
                  {"album": meta["album"], "artist": meta.get("artist")} if audio and meta.get("album") else None,
                  merge="dl" if audio else "video", many="ha scaricato {n} brani" if audio else "ha scaricato {n} video")
+    except DownloadCancelled:
+        raise
     except Exception as e:  # noqa: BLE001
         jupdate(jid, status="errore", error=YT_BLOCCO if yt_bloccato(e) else str(e)[:400], finished=time.time())
     finally:
@@ -1741,6 +1837,8 @@ def run_brano(jid, j):
     attese = jobs[jid].get("attese", 0)
 
     def progress(d):
+        if jid in jcancel:
+            raise DownloadCancelled()
         if d["status"] == "downloading":
             tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             jupdate(jid, progress=round(d.get("downloaded_bytes", 0) * 100 / tot, 1) if tot else None)
@@ -2573,9 +2671,10 @@ def download():
 def nuovo_download(j, by):
     """Un lavoro di download in coda (dalla pagina Scarica o dal bot). Mancando, valgono i predefiniti della pagina."""
     j = dict({"mode": "audio", "format": "mp3", "quality": "best", "playlist": False, "folder": "Scaricati", "sponsorblock": False, "meta": {}}, **j)
+    j["meta"] = normalizza_meta(j.get("meta") or {})
     jid = uuid.uuid4().hex[:10]
     with jlock:
-        jobs[jid] = dict(j, id=jid, status="in coda", progress=0, title=(f"{j['meta'].get('artist', '')} - {j['meta'].get('title', '')}" if j["meta"] else None),
+        jobs[jid] = dict(j, id=jid, status="in coda", progress=0, title=(f"{j['meta'].get('artist', '')} - {j['meta'].get('title', '')}".strip(" -") if j["meta"] else None),
                          created=time.time(), updated=time.time(), by=by)
         jsave(jid)
     jq.put((jid, j))
@@ -2589,8 +2688,14 @@ def clean_track(t):
     if not isinstance(t, dict) or not str(t.get("title") or "").strip():
         return None
     out = {k: str(t.get(k) or "").strip()[:300] for k in TRACK_STR}
-    out["artists"] = [str(a).strip()[:200] for a in (t.get("artists") or [])[:20] if str(a).strip()]
-    out["genres"] = [str(x).strip()[:60] for x in (t.get("genres") or [])[:10] if str(x).strip()]
+    out["artists"] = [normalizza_artista(a) for a in (t.get("artists") or [])[:20] if normalizza_artista(a)]
+    lead = out["artists"][0] if out["artists"] else normalizza_artista(out.get("albumartist") or "")
+    out["title"] = normalizza_titolo(out["title"], lead)
+    if not out["title"]:
+        return None
+    out["album"] = normalizza_album(out.get("album") or "")
+    out["albumartist"] = normalizza_artista(out.get("albumartist") or "")
+    out["genres"] = [normalizza_testo(x)[:60] for x in (t.get("genres") or [])[:10] if normalizza_testo(x)]
     for k in ("duration", "track", "disc"):
         out[k] = int(t[k]) if isinstance(t.get(k), (int, float)) and 0 < t[k] < 100000 else None
     if out["cover"] and not out["cover"].startswith("https://"):
@@ -2703,6 +2808,23 @@ def jobs_elenco(grouped):
     for gr in out:
         gr["progress"] = round((gr["done"] + gr["errors"] + gr.pop("partial")) / gr["total"] * 100, 1)
     return {"groups": out, "jobs": single[:200]}
+
+
+@app.post("/api/jobs/stop-all")
+def stop_all_jobs():
+    """Ferma e rimuove tutti i download attivi o in coda (admin: tutti; utente: i propri), pulendo anche SQLite."""
+    who, adm = g.who["user"], bool(g.who["admin"])
+    stopped = 0
+    with jlock:
+        targets = [k for k, x in jobs.items() if x.get("status") not in DONE and (adm or x.get("by") == who)]
+        for k in targets:
+            jcancel.add(k)
+            jobs[k].update(status="annullato", finished=time.time())
+            db.run("DELETE FROM jobs WHERE id = ?", k)
+            stopped += 1
+        if yt["attesa"]:
+            yt["attesa"][:] = [x for x in yt["attesa"] if x[0] not in jcancel]
+    return jsonify(ok=True, stopped=stopped)
 
 
 @app.delete("/api/jobs")

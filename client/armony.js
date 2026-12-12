@@ -2803,7 +2803,7 @@ function trackChanged(t) {
   updateNowPlaying();
   $$('.song').forEach(el => { const x = S.lastList[+el.dataset.i]; el.classList.toggle('now', !!x && !!t && key(x) === key(t)); });
   if (t && srv(t.serverId) && !t.fed && !t.web && Jam.role !== 'guest' && !(typeof Filtri !== 'undefined' && Filtri.isPrivate())) api('scrobble', { id: t.id, submission: false }, srv(t.serverId)).catch(() => {});
-  QSync.schedule(); emit('track', t); ACache.ahead();
+  QSync.schedule(); emit('track', t); ACache.ahead(); if (typeof Fonti !== 'undefined') Fonti.prefetchNext?.();
   if (location.hash.startsWith('#/ora')) vNow();
   else if (location.hash.startsWith('#/testo')) vLyrics();
   else if (location.hash.startsWith('#/coda')) vQueue();
@@ -3392,20 +3392,56 @@ async function vNow() {
     if (Jam.role !== 'guest' && !Radio.st) S.lastList = up, pane.querySelectorAll('.song').forEach(el => el.dataset.act = remote ? 'qremote' : 'qplayoff');
   } else {
     const s = srv(t.serverId);
-    let raw = null; try { raw = s && (await api('getSong', { id: t.id }, s)).song; } catch {}
-    const rows = [['Server', s?.name || 'non configurato'], ['Formato originale', raw ? `${(raw.suffix || '').toUpperCase()}, ${raw.bitRate || '?'} kbps${raw.samplingRate ? ', ' + (raw.samplingRate / 1000) + ' kHz' : ''}${raw.bitDepth ? ', ' + raw.bitDepth + ' bit' : ''}` : '?'],
-      ['Ascolto attuale', Offline.has(t) ? 'Dal dispositivo (offline)' : QUALITIES[activeQuality()].label], ['Genere', t.genre || raw?.genre || '—'], ['Anno', t.year || raw?.year || '—'],
-      ['Normalizzazione', t.rg ? `brano ${t.rg.trackGain ?? '—'} dB, album ${t.rg.albumGain ?? '—'} dB` : 'nessun dato ReplayGain'],
-      ['Ascolti tuoi', raw?.playCount ?? '—'], ['File', raw?.path || '—']];
-    // ascolti di tutti gli utenti del server e indice di popolarità di Deezer (capacità "ascolti", server/ascolti.py)
-    if (s?.me?.caps?.includes('ascolti') && !t.fed) {
-      const a = await srvApi(s, '/api/ascolti/brano?dz=1&id=' + encodeURIComponent(t.id)).catch(() => null);
-      if (a) rows.splice(rows.length - 1, 0, ['Ascolti sul server', `${a.total.toLocaleString('it-IT')}${a.users.length ? ' · ' + a.users.map(u => `${u.name} ${u.plays}`).join(', ') : ''}${a.hidden ? ` · altri ${a.hidden}` : ''}`],
-        ...(a.deezer?.rank ? [['Popolarità su Deezer', `${a.deezer.rank.toLocaleString('it-IT')} (indice da 0 a 1.000.000, non il numero di stream)`]] : []));
-      if (!sameTrack(currentTrack(), t) || !$('#nowPane')) return;
+    const isYtm = !!(t.ytm?.vid || String(t.id || '').startsWith('ytm:'));
+    if (isYtm) {
+      const vid = t.ytm?.vid || String(t.id).slice(4);
+      const yRows = [
+        ['Sorgente', 'YouTube Music (streaming diretto)'],
+        ['Server proxy', s?.name || dlSrv()?.name || '—'],
+        ['Qualità ascolto', QUALITIES[activeQuality()].label],
+        ['Durata', t.duration ? fmt(t.duration) : '—'],
+        ['ID YouTube', vid],
+      ];
+      pane.innerHTML = `<div class="panel row between now-src-head" style="margin-bottom:var(--s3);gap:12px;flex-wrap:wrap">
+          <span class="row" style="gap:8px;align-items:center">${ic('ytm')}<b>Streaming YouTube Music</b></span>
+          <span class="row" style="gap:8px">
+            ${access().download && typeof Fonti !== 'undefined' ? `<button type="button" class="btn sm primary" id="nowYtmSave">${ic('down')} Salva sul server</button>` : ''}
+            ${typeof Fonti !== 'undefined' ? `<button type="button" class="btn sm" id="nowYtmMatch">${ic('repeat')} Versione sbagliata?</button>` : ''}
+          </span>
+        </div>
+        <div class="panel">${yRows.map(([a, b]) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;gap:16px"><span style="color:var(--muted)">${a}</span><span style="text-align:right;word-break:break-word">${esc(b)}</span></div>`).join('')}</div>`;
+      $('#nowYtmSave')?.addEventListener('click', e => Fonti.saveToLib?.(t, e.currentTarget));
+      $('#nowYtmMatch')?.addEventListener('click', () => Fonti.matchDialog?.(t));
+    } else if (t.fed) {
+      const fRows = [
+        ['Sorgente', 'Federazione Armony'],
+        ['Server remoto', `${t.fed.node || 'Server'}${t.fed.owner ? ' di ' + t.fed.owner : ''}`],
+        ['Ascolto attuale', QUALITIES[activeQuality()].label],
+        ['Durata', t.duration ? fmt(t.duration) : '—'],
+        ['Formato', t.suffix ? t.suffix.toUpperCase() : '—'],
+      ];
+      pane.innerHTML = `<div class="panel row between now-src-head" style="margin-bottom:var(--s3);gap:12px;flex-wrap:wrap">
+          <span class="row" style="gap:8px;align-items:center">${ic('globe')}<b>In streaming da ${esc(t.fed.node || 'server federato')}</b></span>
+          ${access().download ? `<button type="button" class="btn sm primary" id="nowFedCopy">${ic('down')} Copia sul mio server</button>` : ''}
+        </div>
+        <div class="panel">${fRows.map(([a, b]) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;gap:16px"><span style="color:var(--muted)">${a}</span><span style="text-align:right;word-break:break-word">${esc(b)}</span></div>`).join('')}</div>`;
+      $('#nowFedCopy')?.addEventListener('click', () => netCopy([t]));
+    } else {
+      let raw = null; try { raw = s && (await api('getSong', { id: t.id }, s)).song; } catch {}
+      const rows = [['Server', s?.name || 'non configurato'], ['Formato originale', raw ? `${(raw.suffix || '').toUpperCase()}, ${raw.bitRate || '?'} kbps${raw.samplingRate ? ', ' + (raw.samplingRate / 1000) + ' kHz' : ''}${raw.bitDepth ? ', ' + raw.bitDepth + ' bit' : ''}` : '?'],
+        ['Ascolto attuale', Offline.has(t) ? 'Dal dispositivo (offline)' : QUALITIES[activeQuality()].label], ['Genere', t.genre || raw?.genre || '—'], ['Anno', t.year || raw?.year || '—'],
+        ['Normalizzazione', t.rg ? `brano ${t.rg.trackGain ?? '—'} dB, album ${t.rg.albumGain ?? '—'} dB` : 'nessun dato ReplayGain'],
+        ['Ascolti tuoi', raw?.playCount ?? '—'], ['File', raw?.path || '—']];
+      // ascolti di tutti gli utenti del server e indice di popolarità di Deezer (capacità "ascolti", server/ascolti.py)
+      if (s?.me?.caps?.includes('ascolti')) {
+        const a = await srvApi(s, '/api/ascolti/brano?dz=1&id=' + encodeURIComponent(t.id)).catch(() => null);
+        if (a) rows.splice(rows.length - 1, 0, ['Ascolti sul server', `${a.total.toLocaleString('it-IT')}${a.users.length ? ' · ' + a.users.map(u => `${u.name} ${u.plays}`).join(', ') : ''}${a.hidden ? ` · altri ${a.hidden}` : ''}`],
+          ...(a.deezer?.rank ? [['Popolarità su Deezer', `${a.deezer.rank.toLocaleString('it-IT')} (indice da 0 a 1.000.000, non il numero di stream)`]] : []));
+        if (!sameTrack(currentTrack(), t) || !$('#nowPane')) return;
+      }
+      pane.innerHTML = `<div id="origBox"></div><div class="panel">${rows.map(([a, b]) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;gap:16px"><span style="color:var(--muted)">${a}</span><span style="text-align:right;word-break:break-word">${esc(b)}</span></div>`).join('')}</div>`;
+      origBox(s, t);
     }
-    pane.innerHTML = `<div id="origBox"></div><div class="panel">${rows.map(([a, b]) => `<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;gap:16px"><span style="color:var(--muted)">${a}</span><span style="text-align:right;word-break:break-word">${esc(b)}</span></div>`).join('')}</div>`;
-    origBox(s, t);
   }
 }
 // ⋯ del lettore a tutto schermo (telefono): gli strumenti che sul computer sono pulsanti sotto il titolo, poi il menu del brano
@@ -7915,6 +7951,14 @@ const DeskUpdate = {
 const DlQueuePop = {
   jobs: [],
   timer: null,
+  isDone(j) {
+    const s = String(j?.status || j?.state || '').toLowerCase();
+    return ['completato', 'completato con errori', 'errore', 'annullato', 'done', 'error'].includes(s);
+  },
+  isRun(j) {
+    const s = String(j?.status || j?.state || '').toLowerCase();
+    return ['in corso', 'conversione', 'metadati', 'riprovo', 'running', 'downloading'].includes(s);
+  },
   init() {
     const b = $('#tbDlQ'); if (!b) return;
     b.onclick = () => this.toggle();
@@ -7926,7 +7970,7 @@ const DlQueuePop = {
     const ok = !!(dlSrv()?.session && access().download);
     b.hidden = !ok;
     if (!ok) return;
-    const active = this.jobs.filter(j => j.state === 'queued' || j.state === 'running' || j.state === 'downloading').length;
+    const active = this.jobs.filter(j => !this.isDone(j)).length;
     b.innerHTML = ic('down') + (active ? `<i class="nbadge">${active > 9 ? '9+' : active}</i>` : '');
     b.title = active ? `Coda download (${active} in corso)` : 'Coda download';
   },
@@ -7945,7 +7989,7 @@ const DlQueuePop = {
     const d = $('#dlg');
     const isOpen = d?.open && d.classList.contains('dlqpop');
     if (isOpen) this.render(d);
-    const active = this.jobs.some(j => j.state === 'queued' || j.state === 'running' || j.state === 'downloading');
+    const active = this.jobs.some(j => !this.isDone(j));
     this.timer = setTimeout(() => this.poll(), (active || isOpen) ? 2000 : 12000);
     if (immediate && !isOpen) this.paintBtn();
   },
@@ -7966,23 +8010,34 @@ const DlQueuePop = {
     this.poll();
   },
   render(d) {
-    const active = this.jobs.filter(j => j.state === 'queued' || j.state === 'running' || j.state === 'downloading');
-    const done = this.jobs.filter(j => j.state === 'done' || j.state === 'error');
+    const active = this.jobs.filter(j => !this.isDone(j));
+    const done = this.jobs.filter(j => this.isDone(j));
     const row = j => {
-      const pct = Math.max(0, Math.min(100, Math.round(Number(j.progress || (j.state === 'done' ? 100 : 0)))));
-      const st = j.state === 'running' || j.state === 'downloading' ? `${pct}%` : j.state === 'queued' ? 'in coda' : j.state === 'done' ? 'fatto' : 'errore';
+      const run = this.isRun(j);
+      const pct = Math.max(0, Math.min(100, Math.round(Number(j.progress || (j.status === 'completato' ? 100 : 0)))));
+      const st = run ? `${j.status || 'in corso'} · ${pct}%` : (j.status || j.state || 'in coda');
       const tit = j.title || j.meta?.title || j.url || 'Download';
       return `<div class="dlq-item">
         <div class="dlq-row"><b>${esc(tit)}</b><small>${esc(st)}</small></div>
-        ${j.state === 'running' || j.state === 'downloading' ? `<div class="dlq-bar"><i style="width:${pct}%"></i></div>` : ''}
+        ${run ? `<div class="dlq-bar"><i style="width:${pct}%"></i></div>` : ''}
         ${j.error ? `<small style="color:var(--danger);font-size:11.5px">${esc(j.error)}</small>` : ''}
       </div>`;
     };
     d.innerHTML = `<div class="np-head"><b class="grow">Coda download (${active.length} attivi)</b>
+        ${active.length ? `<button type="button" class="btn sm danger" id="dlqStop">Ferma tutti</button>` : ''}
         ${done.length ? `<button type="button" class="btn sm" id="dlqClr">Pulisci</button>` : ''}
-        <a class="btn sm" href="#/scarica" id="dlqAll">Apri Scarica</a></div>
+        <a class="btn sm" href="#/scarica" id="dlqAll">Scarica</a></div>
       <div class="np-list" style="overflow-y:auto;flex:1">${this.jobs.length ? [...active, ...done.slice(0, 20)].map(row).join('') : '<div class="empty nempty"><h3>Nessun download in coda</h3><p>I brani che scarichi sul server compaiono qui con il progresso in tempo reale.</p></div>'}</div>`;
     d.querySelector('#dlqAll')?.addEventListener('click', () => d.close());
+    d.querySelector('#dlqStop')?.addEventListener('click', async e => {
+      if (!confirm(`Fermare e rimuovere tutti i ${active.length} download attivi/in coda?`)) return;
+      e.currentTarget.disabled = true;
+      try {
+        const r = await dlApi('/api/jobs/stop-all', { method: 'POST' });
+        toast(`Fermati ${r.stopped || 0} download.`);
+        this.poll(true);
+      } catch (err) { e.currentTarget.disabled = false; toast(err.message); }
+    });
     d.querySelector('#dlqClr')?.addEventListener('click', async () => {
       try { await dlApi('/api/jobs', { method: 'DELETE' }); this.poll(); } catch (e) { toast(e.message); }
     });

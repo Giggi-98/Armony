@@ -38,9 +38,13 @@ const Gusti = (() => {
         const qs = new URLSearchParams({ vid: t.ytm?.vid || '', title: t.title || '', artist: t.artist || '' });
         const r = await dlApi('/api/gusti/videomode?' + qs.toString());
         if (!active || curKey !== k || !location.hash.startsWith('#/ora')) return;
+        const s = dlSrv() || srv();
+        const streamUrl = (r.proxy && s)
+          ? absUrl(s.url) + r.proxy + '&' + new URLSearchParams(s.tk ? { k: s.tk } : { token: s.session || '' }).toString()
+          : r.url;
         const v = document.createElement('video');
-        v.className = 'vm-video'; v.muted = true; v.playsInline = true; v.loop = false; v.src = r.url;
-        box.append(v); box.classList.add('vm-on');
+        v.className = 'vm-video'; v.muted = true; v.playsInline = true; v.loop = false; v.preload = 'auto'; v.src = streamUrl;
+        box.append(v);
         vidEl = v;
         const sync = () => {
           if (!active || !vidEl || !document.contains(vidEl)) { stop(); return; }
@@ -52,7 +56,14 @@ const Gusti = (() => {
           if (playing && vidEl.paused) vidEl.play().catch(() => {});
           else if (!playing && !vidEl.paused) vidEl.pause();
         };
-        v.addEventListener('loadedmetadata', sync, { once: true });
+        v.addEventListener('loadeddata', () => {
+          if (!active || curKey !== k) return;
+          box.classList.add('vm-on');
+          sync();
+        }, { once: true });
+        v.addEventListener('error', () => {
+          if (active && curKey === k) { toast('Video non disponibile per questo brano.'); stop(); }
+        }, { once: true });
         clearInterval(syncIv);
         syncIv = setInterval(sync, 400);
       } catch (e) {

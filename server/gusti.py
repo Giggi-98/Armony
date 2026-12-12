@@ -27,6 +27,7 @@ import ytmusic
 A = None
 VID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _CREDS_CACHE = {}
+_VM_CACHE = {}  # vid -> (url, headers, expires_at)
 
 SLOTS = (
     ("mattina", range(6, 12), "Daylist del mattino", "Partenza morbida e luminosa per iniziare bene"),
@@ -215,18 +216,49 @@ def init(app, app_mod):
                 return jsonify(error=str(e)), 502
         if not VID_RE.match(vid):
             return jsonify(error="Nessun video trovato per questo brano"), 404
-        # Usa yt-dlp per estrarre l'URL video MP4 (fino a 720p, riproducibile muto in <video>)
+        # Usa yt-dlp per estrarre l'URL video MP4 H.264 (fino a 720p) e servilo via proxy server (evita 403 IP-bound su client remoti)
         try:
             import yt_dlp
-            opts = {**A.yt_opts(), "quiet": True, "no_warnings": True, "format": "bestvideo[ext=mp4][height<=720]/best[ext=mp4][height<=720]/18"}
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
-                url = info.get("url") or ""
-                if not url:
-                    return jsonify(error="Flusso video non disponibile"), 404
-                return jsonify(vid=vid, url=url, title=info.get("title") or title, duration=int(info.get("duration") or 0))
+            now = time.time()
+            cached = _VM_CACHE.get(vid)
+            if not cached or cached[2] <= now:
+                opts = {**A.yt_opts(), "quiet": True, "no_warnings": True,
+                        "format": "bestvideo[ext=mp4][vcodec^=avc1][height<=720]/best[ext=mp4][vcodec^=avc1][height<=720]/bestvideo[ext=mp4][height<=720]/18"}
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+                    url = info.get("url") or ""
+                    if not url:
+                        return jsonify(error="Flusso video non disponibile"), 404
+                    hdrs = dict(info.get("http_headers") or {})
+                    _VM_CACHE[vid] = (url, hdrs, now + 1200, info.get("title") or title, int(info.get("duration") or 0))
+            url, _, _, vtitle, vdur = _VM_CACHE[vid]
+            return jsonify(vid=vid, url=url, proxy=f"/api/gusti/videomode/stream?vid={vid}", title=vtitle, duration=vdur)
         except Exception as e:
             return jsonify(error=f"Video non disponibile: {e}"), 502
+
+    @app.get("/api/gusti/videomode/stream")
+    def gusti_videomode_stream():
+        vid = (request.args.get("vid") or "").strip()
+        if not VID_RE.match(vid):
+            return jsonify(error="ID video non valido"), 400
+        cached = _VM_CACHE.get(vid)
+        if not cached or cached[2] <= time.time():
+            return jsonify(error="Flusso scaduto: riattiva Video Mode"), 404
+        url, base_hdrs = cached[0], dict(cached[1])
+        rng = request.headers.get("Range")
+        if rng:
+            base_hdrs["Range"] = rng
+        try:
+            up = A.http.get(url, headers=base_hdrs, stream=True, timeout=20)
+            out_hdrs = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=600"}
+            for h in ("Content-Type", "Content-Length", "Content-Range"):
+                if up.headers.get(h):
+                    out_hdrs[h] = up.headers[h]
+            if "Content-Type" not in out_hdrs:
+                out_hdrs["Content-Type"] = "video/mp4"
+            return Response(up.iter_content(chunk_size=65536), status=up.status_code, headers=out_hdrs)
+        except Exception as e:
+            return jsonify(error=f"Errore streaming video: {e}"), 502
 
     # ==================== 3. Daylist (4 fasce orarie dallo storico utente) ====================
     @app.get("/api/gusti/daylist")

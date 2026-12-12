@@ -98,12 +98,46 @@ def _merge_items(old_items, new_items):
     return out, added
 
 
-def _upsert_ext(user, svc, ext_id, name, items, desc="", cover="", mode="stream", auto_sync=1):
+def _mirror_items(old_items, new_items):
+    """Rispecchia esattamente la sorgente (aggiunte, rimozioni e ordine), conservando i match YTM già risolti."""
+    old_by_k = {}
+    for x in old_items:
+        k = _item_key(x)
+        if k and k not in old_by_k:
+            old_by_k[k] = x
+    seen = set()
+    out = []
+    added = 0
+    for x in new_items:
+        k = _item_key(x)
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        prev = old_by_k.get(k)
+        if prev:
+            row = dict(x)
+            if not (row.get("ytm") or {}).get("vid") and (prev.get("ytm") or {}).get("vid"):
+                row["ytm"] = prev["ytm"]
+                row["id"] = prev.get("id") or ("ytm:" + prev["ytm"]["vid"])
+                if not row.get("coverArt") and prev.get("coverArt"):
+                    row["coverArt"] = prev["coverArt"]
+            out.append(row)
+        else:
+            out.append(x)
+            added += 1
+    removed = sum(1 for k in old_by_k if k not in seen)
+    return out, added, removed
+
+
+def _upsert_ext(user, svc, ext_id, name, items, desc="", cover="", mode="stream", auto_sync=1, replace=False):
     eid = f"{svc}_{hashlib.sha1(f'{user}:{ext_id}'.encode()).hexdigest()[:12]}"
     cur = db.one("SELECT items, mode, auto_sync, pid FROM ext_playlists WHERE id = ?", eid)
     if cur:
         old = json.loads(cur["items"] or "[]")
-        merged, added = _merge_items(old, items)
+        if replace:
+            merged, added, _removed = _mirror_items(old, items)
+        else:
+            merged, added = _merge_items(old, items)
         db.run("UPDATE ext_playlists SET name = ?, desc = ?, cover = ?, items = ?, last_sync = ?, error = NULL WHERE id = ?",
                name or "Playlist", desc or "", cover or "", json.dumps(merged), time.time(), eid)
         return eid, len(merged), added
@@ -332,9 +366,18 @@ def api_bridge_sync():
             continue
         eid, tot, added = _upsert_ext(u, "spotify", "desk:" + pid, name, items,
                                       desc=str(pl.get("desc") or "")[:300], cover=str(pl.get("cover") or "")[:400],
-                                      mode=mode, auto_sync=0)
+                                      mode=mode, auto_sync=0, replace=True)
         saved.append({"id": eid, "name": name, "total": tot, "added": added})
+    if saved:
+        keep_ids = {s["id"] for s in saved}
+        for row in db.all_("SELECT id FROM ext_playlists WHERE user = ? AND svc = 'spotify' AND ext_id LIKE 'desk:%'", u):
+            if row["id"] not in keep_ids:
+                db.run("DELETE FROM ext_playlists WHERE id = ?", row["id"])
     ytmusic.save_auth(u, "spotify_bridge", {"name": acc_name, "last_sync": time.time(), "playlists": len(saved)})
+    try:
+        A.pres_put({"type": "libreria", "playlists": True})
+    except Exception:
+        pass
     return jsonify(ok=True, account=acc_name, synced=len(saved), playlists=saved)
 
 
@@ -473,7 +516,7 @@ def api_oauth_sync():
     try:
         items = _sp_fetch_oauth_tracks(_user(), pid)
         eid, tot, added = _upsert_ext(_user(), "spotify", "oauth:" + pid, name, items,
-                                      cover=j.get("cover") or "", mode=mode, auto_sync=1)
+                                      cover=j.get("cover") or "", mode=mode, auto_sync=1, replace=True)
         queued = _queue_missing(eid, _user()) if mode == "download" and (g.who["admin"] or g.who["perm"].get("download", True)) else 0
         return jsonify(ok=True, id=eid, name=name, total=tot, added=added, queued=queued)
     except Exception as e:
@@ -571,15 +614,15 @@ def sync_one(row):
         if svc == "ytm":
             col = ytmusic.browse_collection(ext_id, user=user)
             if col["tracks"]:
-                _upsert_ext(user, "ytm", ext_id, col["title"], col["tracks"], desc=col["sub"], cover=col["coverUrl"])
+                _upsert_ext(user, "ytm", ext_id, col["title"], col["tracks"], desc=col["sub"], cover=col["coverUrl"], replace=True)
         elif svc == "spotify" and ext_id.startswith(("playlist:", "album:")):
             kind, sp_id = ext_id.split(":", 1)
             info = fetch_spotify_public(kind, sp_id)
-            _upsert_ext(user, "spotify", ext_id, info["name"], info["items"], desc=info["desc"], cover=info["cover"])
+            _upsert_ext(user, "spotify", ext_id, info["name"], info["items"], desc=info["desc"], cover=info["cover"], replace=True)
         elif svc == "spotify" and ext_id.startswith("oauth:"):
             target = ext_id.split(":", 1)[1]
             items = _sp_fetch_oauth_tracks(user, target)
-            _upsert_ext(user, "spotify", ext_id, row["name"], items, cover=row["cover"] or "")
+            _upsert_ext(user, "spotify", ext_id, row["name"], items, cover=row["cover"] or "", replace=True)
         return True, None
     except Exception as e:
         db.run("UPDATE ext_playlists SET error = ?, last_sync = ? WHERE id = ?", str(e)[:300], time.time(), row["id"])

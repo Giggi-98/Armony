@@ -402,12 +402,14 @@ function registerShortcuts() {
 
 function setupAutoSync() {
   if (autoSyncTimer) clearInterval(autoSyncTimer);
-  // Ogni 6 ore chiede al client connesso di eseguire un sync silenzioso Spotify (se attivo)
-  autoSyncTimer = setInterval(() => {
+  const trigger = () => {
     if (!store || !store.get('autoSyncSpotify')) return;
     if (!playerState.hasToken) return;
     sendCommand('auto-sync-spotify');
-  }, 6 * 3600 * 1000);
+  };
+  // Sync silenzioso poco dopo l'avvio dell'App Desktop e poi ogni 2 ore senza chiedere di nuovo il login
+  setTimeout(trigger, 25 * 1000);
+  autoSyncTimer = setInterval(trigger, 2 * 3600 * 1000);
 }
 
 function registerIpc() {

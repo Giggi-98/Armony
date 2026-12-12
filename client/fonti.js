@@ -55,7 +55,20 @@ const Fonti = (() => {
       }
       const newIdx = Math.max(0, q.findIndex(x => x.id === first.id));
       setQueue(q, newIdx);
+      // Pre-carica subito in background il brano successivo per cambio traccia istantaneo
+      const nxt = rawList[startIdx + 1];
+      if (nxt && !nxt.navId && !nxt.inLib && !nxt.fed && ytmOk()) {
+        const nvid = nxt.ytm?.vid || (String(nxt.id || '').startsWith('ytm:') ? nxt.id.slice(4) : '');
+        dlApi('/api/ytm/prefetch', { method: 'POST', body: JSON.stringify(nvid ? { vid: nvid } : { title: nxt.title, artist: nxt.artist, album: nxt.album, duration: nxt.duration }) }).catch(() => {});
+      }
     } catch (e) { toast(e.message || 'Impossibile avviare il brano.'); }
+  }
+
+  function prefetchNext() {
+    if (!ytmOk()) return;
+    const nxt = S.queue[S.index + 1];
+    if (!nxt || nxt.fed || !nxt.ytm?.vid) return;
+    dlApi('/api/ytm/prefetch', { method: 'POST', body: JSON.stringify({ vid: nxt.ytm.vid }) }).catch(() => {});
   }
 
   async function saveToLib(t, btn) {
@@ -302,9 +315,25 @@ const Fonti = (() => {
         ].filter(Boolean), `<b>${esc(t.title)}</b><small>${esc(t.artist || '')}</small>`);
       });
       $('#exSync')?.addEventListener('click', async e => {
-        e.currentTarget.disabled = true;
-        try { await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}/sync`, { method: 'POST' }); toast('Playlist sincronizzata.'); vFonti(eid); }
-        catch (err) { e.currentTarget.disabled = false; toast(err.message); }
+        const btn = e.currentTarget;
+        if (String(pl.ext_id || '').startsWith('desk:')) {
+          if (!window.ARMONY_DESKTOP?.sync) {
+            return toast('Questa playlist Spotify si sincronizza dall\'App Desktop Armony (in automatico ogni 2 ore o con «Sincronizza ora» sul PC).');
+          }
+          btn.disabled = true;
+          try {
+            const s = dlSrv();
+            toast('Sincronizzo Spotify in background…', 2500);
+            await window.ARMONY_DESKTOP.sync('spotify', { serverUrl: s ? absUrl(s.url) : location.origin, token: s?.session || '', silent: true });
+            emit('playlists');
+            toast('Playlist Spotify sincronizzata!');
+            vFonti(eid);
+          } catch (err) { btn.disabled = false; toast(err.message || 'Errore sync Spotify.'); }
+          return;
+        }
+        btn.disabled = true;
+        try { await dlApi(`/api/ext/playlists/${encodeURIComponent(eid)}/sync`, { method: 'POST' }); emit('playlists'); toast('Playlist sincronizzata.'); vFonti(eid); }
+        catch (err) { btn.disabled = false; toast(err.message); }
       });
       $('#exDl')?.addEventListener('click', async e => {
         e.currentTarget.disabled = true;
@@ -561,5 +590,5 @@ const Fonti = (() => {
     });
   }
 
-  return { ytmOk, spOk, track, playList, saveToLib, matchDialog, search, vYtm, vFonti, renderExtList, renderConnections, handleOAuthReturn };
+  return { ytmOk, spOk, track, playList, prefetchNext, saveToLib, matchDialog, search, vYtm, vFonti, renderExtList, renderConnections, handleOAuthReturn };
 })();

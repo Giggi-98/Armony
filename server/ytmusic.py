@@ -465,6 +465,78 @@ def _prune_cache():
             pass
 
 
+_STREAM_URL_CACHE = {}  # vid -> (url, headers, mime, expires_at)
+_BG_CACHING = set()
+_BG_LOCK = threading.Lock()
+
+
+def _bg_cache_audio(vid, user=None):
+    """Scarica in background il file in CACHE_DIR così i riascolti e i cambi traccia sono istantanei."""
+    with _BG_LOCK:
+        if vid in _BG_CACHING or _cached_audio(vid):
+            return
+        _BG_CACHING.add(vid)
+    def _run():
+        try:
+            ensure_audio(vid, user=user)
+        except Exception:
+            pass
+        finally:
+            with _BG_LOCK:
+                _BG_CACHING.discard(vid)
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def resolve_stream_url(vid, user=None):
+    """Estrae solo l'URL audio diretto (download=False, ~1s) senza aspettare il download su disco."""
+    if not VID_RE.match(vid):
+        raise ValueError("Identificativo YouTube non valido")
+    now = time.time()
+    cached = _STREAM_URL_CACHE.get(vid)
+    if cached and cached[3] > now:
+        return cached[0], cached[1], cached[2]
+    if A.yt["pausa"] > now:
+        raise RuntimeError(A.YT_BLOCCO)
+    tmp_cookie = None
+    auth = load_auth(user, "ytm") if user else None
+    if auth and auth.get("cookies"):
+        fd, tmp_cookie = tempfile.mkstemp(prefix="ytm_", suffix=".txt")
+        with os.fdopen(fd, "w") as f:
+            f.write(cookies_netscape(auth["cookies"]))
+        os.chmod(tmp_cookie, 0o600)
+    try:
+        opts = A.yt_opts(
+            format="bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+            noplaylist=True,
+            retries=1,
+            socket_timeout=15,
+            quiet=True,
+            no_warnings=True,
+        )
+        if tmp_cookie:
+            opts["cookiefile"] = tmp_cookie
+        with yt_dlp.YoutubeDL(opts) as y:
+            info = y.extract_info(f"https://music.youtube.com/watch?v={vid}", download=False)
+        url = (info or {}).get("url") or ""
+        if not url:
+            raise RuntimeError("Flusso audio non disponibile")
+        ext = str((info or {}).get("ext") or "m4a").lower()
+        mime = "audio/mp4" if ext in ("m4a", "mp4") else "audio/webm" if ext in ("webm", "opus") else "audio/mpeg"
+        hdrs = dict((info or {}).get("http_headers") or {})
+        _STREAM_URL_CACHE[vid] = (url, hdrs, mime, now + 1200)
+        return url, hdrs, mime
+    except Exception as e:
+        if A.yt_bloccato(e):
+            A.yt["pausa"] = time.time() + 1800
+        raise
+    finally:
+        if tmp_cookie:
+            try:
+                os.remove(tmp_cookie)
+            except OSError:
+                pass
+
+
 def ensure_audio(vid, user=None):
     """Restituisce il percorso del file audio in cache per vid, scaricandolo via yt-dlp + pot se assente."""
     if not VID_RE.match(vid):
@@ -648,12 +720,68 @@ def api_stream():
     vid = (request.args.get("vid") or "").strip()
     if not VID_RE.match(vid):
         return jsonify(error="Video non valido"), 400
+    u = _user()
+    hit = _cached_audio(vid)
+    if hit:
+        mt = mimetypes.guess_type(hit)[0] or ("audio/mp4" if hit.endswith(".m4a") else "audio/webm")
+        return send_file(hit, mimetype=mt, conditional=True)
+    # Streaming immediato a blocchi (senza attendere il 100% del download su disco), con caching in background
     try:
-        path = ensure_audio(vid, user=_user())
-        mt = mimetypes.guess_type(path)[0] or ("audio/mp4" if path.endswith(".m4a") else "audio/webm")
-        return send_file(path, mimetype=mt, conditional=True)
-    except Exception as e:
-        return jsonify(error=str(e)), 502
+        url, base_hdrs, mime = resolve_stream_url(vid, user=u)
+        _bg_cache_audio(vid, user=u)
+        hdrs = dict(base_hdrs)
+        rng = request.headers.get("Range")
+        if rng:
+            hdrs["Range"] = rng
+        up = A.http.get(url, headers=hdrs, stream=True, timeout=20)
+        if up.status_code in (403, 410):
+            _STREAM_URL_CACHE.pop(vid, None)
+            url, base_hdrs, mime = resolve_stream_url(vid, user=u)
+            hdrs = dict(base_hdrs)
+            if rng:
+                hdrs["Range"] = rng
+            up = A.http.get(url, headers=hdrs, stream=True, timeout=20)
+        out_hdrs = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=600"}
+        for h in ("Content-Type", "Content-Length", "Content-Range"):
+            if up.headers.get(h):
+                out_hdrs[h] = up.headers[h]
+        if "Content-Type" not in out_hdrs:
+            out_hdrs["Content-Type"] = mime
+        return Response(up.iter_content(chunk_size=65536), status=up.status_code, headers=out_hdrs)
+    except Exception:
+        # Fallback sicuro: download completo in cache
+        try:
+            path = ensure_audio(vid, user=u)
+            mt = mimetypes.guess_type(path)[0] or ("audio/mp4" if path.endswith(".m4a") else "audio/webm")
+            return send_file(path, mimetype=mt, conditional=True)
+        except Exception as e:
+            return jsonify(error=str(e)), 502
+
+
+@bp.post("/api/ytm/prefetch")
+def api_prefetch():
+    """Prepara in background il brano successivo (risoluzione + cache audio) per cambio traccia istantaneo."""
+    j = request.get_json(silent=True) or {}
+    vid = (j.get("vid") or "").strip()
+    title = (j.get("title") or "").strip()
+    artist = (j.get("artist") or "").strip()
+    album = (j.get("album") or "").strip()
+    dur = int(j.get("duration") or 0)
+    u = _user()
+
+    def _work():
+        try:
+            target = vid if VID_RE.match(vid) else ""
+            if not target and title:
+                r = resolve_track(title, artist, album, dur, user=u)
+                target = (r or {}).get("vid") or ""
+            if target:
+                _bg_cache_audio(target, user=u)
+        except Exception:
+            pass
+
+    threading.Thread(target=_work, daemon=True).start()
+    return jsonify(ok=True)
 
 
 @bp.get("/api/ytm/cover")
