@@ -176,7 +176,7 @@ const Gusti = (() => {
             <div class="art">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy">` : ic('star')}</div>
             <a class="card-go" href="${esc(p.href)}"><b>${esc(p.title)}</b></a>
             <small>${esc(p.sub || 'Fissato')}</small></div>`).join('')}</div>`;
-        const after = $('#hContAlb')?.parentElement || $('#view h1');
+        const after = $('#view .quick') || $('#hHero') || $('#view h1');
         after?.insertAdjacentElement('afterend', pinSec);
       }
 
@@ -184,7 +184,7 @@ const Gusti = (() => {
       if (capOk() && !$('#hDaylist')) {
         const dlSec = document.createElement('section');
         dlSec.id = 'hDaylist'; dlSec.className = 'hsec-blk'; dlSec.dataset.hsec = 'daylist';
-        const anchor = $('#hPins') || $('#resume') || $('#view h1');
+        const anchor = $('#hPins') || $('#view .quick') || $('#hHero') || $('#view h1');
         anchor?.insertAdjacentElement('afterend', dlSec);
         dlApi('/api/gusti/daylist').then(dl => {
           if (!dlSec.isConnected || !dl?.tracks?.length) return;
@@ -208,11 +208,11 @@ const Gusti = (() => {
         }).catch(() => {});
       }
 
-      // 3. Applica nascosti su scaffali Home e mostra pulsante «Personalizza Home» in fondo
+      // 3. Applica nascosti su scaffali Home e mostra pulsante «Personalizza Home» nell'intestazione o in fondo
       applyHomeVisibility();
       if (!$('#hCustBtn')) {
         const wrap = document.createElement('div');
-        wrap.className = 'row'; wrap.style.cssText = 'justify-content:center;margin-top:var(--s6)';
+        wrap.className = 'row'; wrap.style.cssText = 'justify-content:flex-start;margin-top:var(--s6);padding-top:var(--s4);border-top:1px solid var(--hairline)';
         wrap.innerHTML = `<button type="button" class="btn sm" id="hCustBtn">${ic('sliders')} Personalizza Home</button>`;
         view.append(wrap);
         $('#hCustBtn').onclick = openHomeEditor;
@@ -269,10 +269,10 @@ const Gusti = (() => {
     if (!sec) {
       sec = document.createElement('div');
       sec.id = 'customStationsSec';
-      const head = $('#view .rhead');
+      const head = $('#view .st-head, #view .rhead');
       head?.insertAdjacentElement('afterend', sec);
     }
-    sec.innerHTML = `<div class="hsec"><h2>Le tue stazioni su misura</h2><button type="button" class="btn sm primary" id="stNewBtn">${ic('plus')} Crea stazione</button></div><div class="wrgrid" id="stList"><p class="rempty">Caricamento…</p></div>`;
+    sec.innerHTML = `<div class="st-sec-head"><h2>Le tue stazioni su misura</h2><button type="button" class="btn sm" id="stNewBtn">${ic('plus')} Crea stazione</button></div><div class="wrgrid" id="stList"><p class="rempty">Caricamento…</p></div>`;
     $('#stNewBtn').onclick = () => openStationBuilder();
     try {
       const r = await dlApi('/api/gusti/stazioni');

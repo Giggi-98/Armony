@@ -217,6 +217,18 @@ Node 22: `. /opt/armony-android/env.sh`):
 **Regola:** rendi, guarda, correggi in un lotto, riguarda una volta, fermati.
 Dopo il secondo giro di screenshot il rapporto tempo/difetti trovati crolla.
 
+### Contratto grafico ShadeTube (vincolante per ogni futura aggiunta)
+
+Ogni vista, scheda o componente aggiunto in `client/` deve rispettare la struttura e la scala di `ShadeTube` (`client/temi.css` + `UI.*` in `client/armony.js`):
+- **Scala tipografica bloccata**: `h1` di pagina `30–40 px` (`var(--fs-h1)`), `.phero-title` `32–58 px` (con classe `.long` automatica sopra 26 caratteri), `h2` di sezione esattamente `18 px` (`var(--fs-h2)`), `h3` `15 px`, `.mono-label` `10 px` uppercase. Vietati titoli giganti fuori da `.phero-title`.
+- **Sidebar 1-a-1 (`Shell.cpp`)**: `NAV_MAIN` contiene solo `Home`, `Cerca`, `Libreria`; tutto il resto sta nel gruppo apribile `Altro` (sezioni secondarie ShadeTube + divisore `Armony` + viste Armony), con la voce attiva visibile sotto `Altro` quando chiuso. `#sidePl` usa righe compatte da `32 px` (le copertine appaiono solo in Icon Rail `:root[data-rail="on"]`). Su desktop `.side-foot` mostra solo `Impostazioni`.
+- **Layout anti-caos**: usa `UI.head()`, `UI.secHead()`, `UI.empty()`, `UI.row()` e le classi `.st-head`, `.st-sec-head`, `.st-tabs`, `.st-toolbar`, `.st-row`, `.panel`, `.empty`.
+  - **Mai annidare `.panel` dentro `.panel`** (se serve un blocco interno usa `.st-row` separato da `1px solid var(--hairline)`).
+  - **Massimo 1 `.btn.primary`** per vista o scheda; le altre azioni restano `.btn` o `.btn.sm` secondari.
+  - **Mai affiancare in colonne strette (< 420 px)** campi URL + `<select>` + bottone: usa una colonna singola (`.conn-grid`) con `.conn-form`.
+  - **Stati vuoti sobri**: `.empty` compatto (`max-width: 680px`, bordo tratteggiato), mai riquadri pieni vuoti a tutta larghezza.
+- **Verifica automatica obbligatoria** dopo ogni modifica UI: esegui `node deploy/ui-check.mjs` (deve uscire con codice `0`, zero `pageerror`, zero overflow o fuori-scala).
+
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.

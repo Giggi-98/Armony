@@ -142,7 +142,7 @@ const Fonti = (() => {
       view.innerHTML = `<div class="phero">
         <div class="phero-art">${cov(col.coverUrl)}</div>
         <div class="phero-info"><span class="phero-kind">YOUTUBE MUSIC · ${kind === 'album' ? 'ALBUM' : 'PLAYLIST'}</span>
-          <h1 class="phero-title">${esc(col.title)}</h1>
+          <h1 class="phero-title${String(col.title || '').length > 26 ? ' long' : ''}">${esc(col.title)}</h1>
           <p class="phero-meta">${esc(col.sub || '')}${trs.length ? ` · ${trs.length} brani` : ''}</p></div></div>
         <div class="actionbar">
           ${trs.length ? `<button class="ab-play" id="ymPlayAll" aria-label="Riproduci">${ic('play', true)}</button>` : ''}
@@ -176,7 +176,7 @@ const Fonti = (() => {
       view.innerHTML = `<div class="phero">
         <div class="phero-art" style="border-radius:50%">${cov(ar.coverUrl)}</div>
         <div class="phero-info"><span class="phero-kind">YOUTUBE MUSIC · ARTISTA</span>
-          <h1 class="phero-title">${esc(ar.name)}</h1>
+          <h1 class="phero-title${String(ar.name || '').length > 26 ? ' long' : ''}">${esc(ar.name)}</h1>
           ${ar.desc ? `<p class="phero-desc">${esc(ar.desc.slice(0, 260))}</p>` : ''}</div></div>
         ${ar.songs?.length ? `<h2>Popolari</h2><div class="catlist" id="ymArS">${ar.songs.map((t, i) => `<div class="catrow">
           <span class="catart">${imgTag(t.coverArt, 96, sid())}<button class="catprev" data-yp="${i}">${ic('play', true)}</button></span>
@@ -191,9 +191,11 @@ const Fonti = (() => {
     }
 
     // Home + Ricerca YouTube Music
-    view.innerHTML = `<div class="lhead"><h1>YouTube Music</h1><a class="btn sm" href="#/impostazioni/connessioni">${ic('sliders')} Connessioni</a></div>
-      <p class="sub">Sfoglia e ascolta in streaming diretto da YouTube Music sulla stessa utenza e coda (compatibile con «Dove suona», TV di casa ed equalizzatore), oppure salva i brani nella libreria del server.</p>
-      <div class="setsearch" style="max-width:640px;margin-bottom:var(--s5)">${ic('search')}<input type="search" id="ymQ" placeholder="Cerca brani, album, artisti o playlist su YouTube Music…" autocomplete="off"></div>
+    view.innerHTML = UI.head({
+      title: 'YouTube Music',
+      sub: 'Sfoglia e ascolta in streaming diretto da YouTube Music sulla stessa utenza e coda, oppure salva i brani nella libreria del server.',
+      actions: `<a class="btn sm" href="#/impostazioni/connessioni">${ic('sliders')} Connessioni</a>`
+    }) + `<label class="hsearch" style="margin-bottom:var(--s5)">${ic('search')}<input type="search" id="ymQ" placeholder="Cerca brani, album, artisti o playlist su YouTube Music…" autocomplete="off"></label>
       <div id="ymBody"><div class="sk-page">${SK.row.repeat(5)}</div></div>`;
     const body = $('#ymBody'), q = $('#ymQ');
     const loadHome = async () => {
@@ -253,7 +255,7 @@ const Fonti = (() => {
       view.innerHTML = `<div class="phero">
         <div class="phero-art">${pl.cover ? `<img src="${esc(pl.cover)}" alt="" onerror="this.remove()">` : ic('list')}</div>
         <div class="phero-info"><span class="phero-kind">${pl.svc === 'spotify' ? 'SPOTIFY' : 'YOUTUBE MUSIC'} · ${pl.auto_sync ? 'SYNC AUTOMATICA' : 'IMPORTATA'}</span>
-          <h1 class="phero-title">${esc(pl.name)}</h1>
+          <h1 class="phero-title${String(pl.name || '').length > 26 ? ' long' : ''}">${esc(pl.name)}</h1>
           ${pl.desc ? `<p class="phero-desc">${esc(pl.desc)}</p>` : ''}
           <p class="phero-meta">${pl.total} brani · ${pl.in_lib} in libreria Navidrome · ${miss} in streaming YouTube Music${pl.last_sync ? ' · aggiornata ' + ago(pl.last_sync * 1000) : ''}</p>
         </div></div>
@@ -291,18 +293,22 @@ const Fonti = (() => {
       return;
     }
 
-    view.innerHTML = `<div class="lhead"><h1>Spotify & YouTube</h1><div class="row"><a class="btn sm" href="#/ytm">${ic('ytm')} Esplora YTM</a><a class="btn sm primary" href="#/impostazioni/connessioni">${ic('plus')} Collega o importa</a></div></div><div id="extBox"><div class="sk-page">${SK.row.repeat(4)}</div></div>`;
-    await renderExtList($('#extBox'), n);
+    view.innerHTML = UI.head({
+      title: 'Spotify & YouTube',
+      actions: `<a class="btn sm" href="#/ytm">${ic('ytm')} Esplora YTM</a><a class="btn sm primary" href="#/impostazioni/connessioni">${ic('plus')} Collega o importa</a>`
+    }) + `<div id="extBox"><div class="sk-page">${SK.row.repeat(4)}</div></div>`;
+    await renderExtList($('#extBox'), n, { hideTopActions: true });
   }
 
-  async function renderExtList(box, n) {
+  async function renderExtList(box, n, opts = {}) {
     if (!box) return;
     if (!spOk()) { box.innerHTML = '<div class="empty">Aggiorna il server per usare le playlist esterne Spotify e YouTube Music.</div>'; return; }
     try {
       const r = await dlApi('/api/ext/playlists');
       if (stale(n) || !box.isConnected) return;
       const pls = r.playlists || [];
-      box.innerHTML = `<div class="row" style="margin-bottom:var(--s4)"><a class="btn sm primary" href="#/impostazioni/connessioni">${ic('plus')} Importa da Spotify o YouTube</a><a class="btn sm" href="#/ytm">${ic('ytm')} Sfoglia YouTube Music</a></div>`
+      const topActs = opts.hideTopActions ? '' : `<div class="row" style="margin-bottom:var(--s4)"><a class="btn sm primary" href="#/impostazioni/connessioni">${ic('plus')} Importa da Spotify o YouTube</a><a class="btn sm" href="#/ytm">${ic('ytm')} Sfoglia YouTube Music</a></div>`;
+      box.innerHTML = topActs
         + (pls.length ? `<div class="lcards">${pls.map(p => `<a class="lcard" href="#/fonti/${encodeURIComponent(p.id)}">
           <span class="lcover">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ic(p.svc === 'spotify' ? 'list' : 'ytm')}</span>
           <b>${esc(p.name)}</b>
@@ -333,33 +339,41 @@ const Fonti = (() => {
             <span class="tag${spBr?.collegato ? ' ok' : ''}">${spBr?.collegato ? esc(spBr.name) : 'Link pubblici attivi'}</span>
           </div>
 
-          <div class="conn-blk">
+          <div class="conn-row">
             <b>1. Sincronizza da link pubblico Spotify</b>
             <small>Incolla qualsiasi playlist o album pubblico Spotify: i brani già su Navidrome partono dal tuo server, i mancanti in streaming YouTube Music (auto-sync ogni 12 ore).</small>
-            <div class="row" style="gap:6px">
-              <input type="url" id="spLinkUrl" style="flex:1;min-width:160px" placeholder="https://open.spotify.com/playlist/…">
-              <select id="spLinkMode" style="width:auto"><option value="stream">Streaming</option><option value="download">Scarica</option></select>
+            <div class="conn-form">
+              <input type="url" id="spLinkUrl" placeholder="https://open.spotify.com/playlist/…">
+              <select id="spLinkMode"><option value="stream">Streaming</option><option value="download">Scarica</option></select>
               <button class="btn sm primary" id="spLinkBtn">${ic('plus')} Aggiungi</button>
             </div>
             <label class="check" style="margin-top:2px"><input type="checkbox" id="spLinkAuto" checked><span>Mantieni sincronizzata automaticamente ogni giorno</span></label>
           </div>
 
-          <div class="conn-blk">
-            <b>2. Account Spotify (playlist private e «Brani che ti piacciono»)</b>
-            ${spBr?.collegato
-              ? `<small>Collegato tramite App Desktop come <b>${esc(spBr.name)}</b>${spBr.last_sync ? ` · ultimo sync ${ago(spBr.last_sync * 1000)}` : ''} (${spBr.playlists || 0} playlist).</small>
-                 <div class="row">${isDesk ? '<button class="btn sm primary" id="spDeskSync">Sincronizza ora</button>' : ''}<button class="btn sm danger" id="spBrDel">Scollega</button></div>`
-              : isDesk
-                ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (1 account Spotify per utente, zero Client ID).</small>
-                   <div class="row"><button class="btn primary" id="spDeskLogin">${ic('user')} Accedi con Spotify</button></div>`
-                : `<small>Per collegare il tuo account Spotify senza Client ID e sincronizzare playlist private e «Brani che ti piacciono» su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b> (fa da ponte verso questo server).</small>
-                   <div class="row"><a class="btn sm" href="#/impostazioni/info">${ic('down')} Scarica App Desktop</a></div>`}
+          <div class="conn-row">
+            <div class="conn-row-split">
+              <div class="conn-txt">
+                <b>2. Account Spotify (playlist private e «Brani che ti piacciono»)</b>
+                ${spBr?.collegato
+                  ? `<small>Collegato tramite App Desktop come <b>${esc(spBr.name)}</b>${spBr.last_sync ? ` · ultimo sync ${ago(spBr.last_sync * 1000)}` : ''} (${spBr.playlists || 0} playlist).</small>`
+                  : isDesk
+                    ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (1 account Spotify per utente, zero Client ID).</small>`
+                    : `<small>Per collegare il tuo account Spotify senza Client ID e sincronizzare playlist private e «Brani che ti piacciono» su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b>.</small>`}
+              </div>
+              <div class="row">
+                ${spBr?.collegato
+                  ? `${isDesk ? '<button class="btn sm primary" id="spDeskSync">Sincronizza ora</button>' : ''}<button class="btn sm danger" id="spBrDel">Scollega</button>`
+                  : isDesk
+                    ? `<button class="btn sm primary" id="spDeskLogin">${ic('user')} Accedi con Spotify</button>`
+                    : `<a class="btn sm" href="#/impostazioni/info">${ic('down')} Scarica App Desktop</a>`}
+              </div>
+            </div>
             <div id="spDeskProg" class="small" style="color:var(--muted)"></div>
           </div>
 
           <details class="conn-more">
             <summary>3. Importa archivio completo <code>my_spotify_data.zip</code> (anche storico ascolti)</summary>
-            <div class="stack" style="margin-top:8px">
+            <div class="stack" style="margin-top:10px">
               <small style="color:var(--muted)">Da <code>spotify.com/account/privacy</code>: importa preferiti, tutte le playlist e lo storico ascolti nelle Statistiche senza doppioni.</small>
               <div class="row">
                 <select id="spZipMode" style="width:auto"><option value="stream">Streaming immediato</option><option value="download">Scarica sul server</option></select>
@@ -377,33 +391,43 @@ const Fonti = (() => {
             <span class="tag${ytAcc?.collegato ? ' ok' : ''}">${ytAcc?.collegato ? esc(ytAcc.name || 'Collegato') : 'Catalogo aperto'}</span>
           </div>
 
-          <div class="conn-blk">
+          <div class="conn-row">
             <b>1. Segui playlist da link pubblico YouTube / YTM</b>
             <small>Ascolto diretto in streaming sulla tua utenza (cache ${ytAcc?.cache_mb || 2048} MB, compatibile con «Dove suona» e TV di casa).</small>
-            <div class="row" style="gap:6px">
-              <input type="url" id="ytmPlUrl" style="flex:1;min-width:160px" placeholder="https://music.youtube.com/playlist?list=…">
+            <div class="conn-form">
+              <input type="url" id="ytmPlUrl" placeholder="https://music.youtube.com/playlist?list=…">
               <button class="btn sm primary" id="ytmPlAdd">${ic('plus')} Segui</button>
             </div>
           </div>
 
-          <div class="conn-blk">
-            <b>2. Account YouTube Music (playlist private, cronologia e 256k Max)</b>
-            ${ytAcc?.collegato
-              ? `<small>Collegato come <b>${esc(ytAcc.name || 'Account Google')}</b> · sincronizzato su tutti i tuoi dispositivi.</small>
-                 <div class="row"><button class="btn sm primary" id="ytmMyLib">Importa le mie playlist YTM</button><button class="btn sm danger" id="ytmDisc">Scollega</button></div>
-                 ${ytAcc.mode === 'cookie' ? `<label class="check"><input type="checkbox" id="ytmHist" ${ytAcc.sync_history ? 'checked' : ''}><span>Sincronizza cronologia ascolti su YouTube Music</span></label>` : ''}
-                 <div id="ytmLibRes"></div>`
-              : isDesk
-                ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (zero configurazione).</small>
-                   <div class="row"><button class="btn primary" id="ytmDeskLogin">${ic('ytm')} Accedi con YouTube Music</button></div>`
-                : `<small>Il catalogo aperto e lo streaming funzionano già qui senza login. Per collegare il tuo account personale (playlist private e 256k Max) su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b>.</small>
-                   <div class="row"><a class="btn sm" href="#/impostazioni/info">${ic('down')} Scarica App Desktop</a></div>`}
+          <div class="conn-row">
+            <div class="conn-row-split">
+              <div class="conn-txt">
+                <b>2. Account YouTube Music (playlist private, cronologia e 256k Max)</b>
+                ${ytAcc?.collegato
+                  ? `<small>Collegato come <b>${esc(ytAcc.name || 'Account Google')}</b> · sincronizzato su tutti i tuoi dispositivi.</small>`
+                  : isDesk
+                    ? `<small>Accedi nella finestra integrata dell'App Desktop Armony: sincronizza l'account sul server per tutti i tuoi dispositivi (zero configurazione).</small>`
+                    : `<small>Il catalogo aperto e lo streaming funzionano già qui senza login. Per collegare il tuo account personale (playlist private e 256k Max) su tutti i dispositivi, accedi dall'<b>App Desktop Armony</b>.</small>`}
+              </div>
+              <div class="row">
+                ${ytAcc?.collegato
+                  ? `<button class="btn sm primary" id="ytmMyLib">Importa le mie playlist YTM</button><button class="btn sm danger" id="ytmDisc">Scollega</button>`
+                  : isDesk
+                    ? `<button class="btn sm primary" id="ytmDeskLogin">${ic('ytm')} Accedi con YouTube Music</button>`
+                    : `<a class="btn sm" href="#/impostazioni/info">${ic('down')} Scarica App Desktop</a>`}
+              </div>
+            </div>
+            ${ytAcc?.collegato && ytAcc.mode === 'cookie' ? `<label class="check"><input type="checkbox" id="ytmHist" ${ytAcc.sync_history ? 'checked' : ''}><span>Sincronizza cronologia ascolti su YouTube Music</span></label>` : ''}
+            <div id="ytmLibRes"></div>
             <div id="ytmDeskProg" class="small" style="color:var(--muted)"></div>
           </div>
 
-          <div class="row" style="margin-top:auto;padding-top:6px">
-            <a class="btn sm primary" href="#/ytm">${ic('ytm')} Sfoglia YouTube Music</a>
-            <a class="btn sm" href="#/fonti">${ic('list')} Playlist sincronizzate</a>
+          <div class="conn-row" style="padding-bottom:0">
+            <div class="row">
+              <a class="btn sm" href="#/ytm">${ic('ytm')} Sfoglia YouTube Music</a>
+              <a class="btn sm" href="#/fonti">${ic('list')} Playlist sincronizzate</a>
+            </div>
           </div>
         </section>
       </div>`;

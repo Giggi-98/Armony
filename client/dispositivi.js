@@ -207,7 +207,7 @@ const Disp = {
       const d = a.querySelector(':scope>.dot.ddot'); if (n && !d) a.insertAdjacentHTML('beforeend', '<i class="dot pdot ddot" aria-hidden="true"></i>'); else if (!n && d) d.remove();
     });
     // i miei in Dispositivi e sicurezza, quelli degli altri utenti (amministratore) in Server → Sicurezza
-    const where = srv()?.me?.admin && !srv().me.pending_mine ? 'Impostazioni → Server → Sicurezza' : 'Impostazioni → Dispositivi e sicurezza';
+    const where = srv()?.me?.admin && !srv().me.pending_mine ? 'Impostazioni → Amministrazione → Sicurezza' : 'Impostazioni → Profilo e dispositivi';
     if (n > this.seen) toast(n === 1 ? `Un dispositivo aspetta l'approvazione: ${where}.` : `${n} dispositivi aspettano l'approvazione: ${where}.`, 6000);
     this.seen = n; setDots();
   },

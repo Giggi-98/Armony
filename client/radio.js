@@ -420,11 +420,14 @@ document.addEventListener('input', e => { if (e.target.id === 'vol' && WebRadio.
 
 async function vRadio() {
   if (!srv()) return noServer();
-  view.innerHTML = `<div class="rhead"><div><h1>Radio</h1><p class="sub">Le radio da internet, sempre pronte, e le Jam Radio del server: stazioni con la tua musica che suonano senza fermarsi, e tutti sentono lo stesso punto.</p></div>
-      ${can('radio') ? `<button class="btn primary" data-act="rnew">${ic('plus')} Crea una Jam Radio</button>` : ''}</div>
-    ${WebRadio.ok() ? `<div class="hsec"><h2>Radio da internet</h2>${can('radio') ? `<button class="btn sm" data-wradd>${ic('plus')} Aggiungi una radio</button>` : ''}</div><div class="wrgrid" id="wrList"><p class="rempty">…</p></div>` : ''}
-    <div class="hsec"><h2>Jam Radio del server</h2></div><div class="rlist" id="rHere"></div>
-    ${netOk() ? `<div class="hsec"><h2>Dalla rete</h2><small class="netms">dai server collegati</small></div><div class="rlist" id="rNet"></div>` : ''}`;
+  view.innerHTML = UI.head({
+    title: 'Radio',
+    sub: 'Le radio da internet, sempre pronte, e le Jam Radio del server: stazioni con la tua musica che suonano senza fermarsi.',
+    actions: can('radio') ? `<button class="btn primary" data-act="rnew">${ic('plus')} Crea una Jam Radio</button>` : ''
+  }) + `
+    ${WebRadio.ok() ? `<div class="st-sec-head"><h2>Radio da internet</h2>${can('radio') ? `<button class="btn sm" data-wradd>${ic('plus')} Aggiungi una radio</button>` : ''}</div><div class="wrgrid" id="wrList"><p class="rempty">…</p></div>` : ''}
+    <div class="st-sec-head"><h2>Jam Radio del server</h2></div><div class="rlist" id="rHere"></div>
+    ${netOk() ? `<div class="st-sec-head"><h2>Dalla rete <span class="st-count">dai server collegati</span></h2></div><div class="rlist" id="rNet"></div>` : ''}`;
   [$('#rHere'), $('#rNet')].forEach(b => b && window.autoAnimate?.(b));
   // senza "me" l'accesso non è ancora finito: la pagina si ridisegna dopo (boot)
   if (WebRadio.ok()) WebRadio.load();
